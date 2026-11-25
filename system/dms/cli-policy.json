@@ -1,0 +1,12 @@
+{
+    "policy_version": 1,
+    "disable_lock_ipc_unlock": true,
+    "disable_logind_unlock": true,
+    "lock_settings": {
+        "lockBeforeSuspend": true,
+        "loginctlLockIntegration": true,
+        "acLockTimeout": 600,
+        "batteryLockTimeout": 300,
+        "fadeToLockEnabled": true
+    }
+}

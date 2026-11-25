@@ -97,6 +97,8 @@ ask_yn "  Công cụ dev (VS Code, Postman, Docker, GitHub CLI)?" && WANT_DEV=1
 ask_yn "  Cơ sở dữ liệu (MariaDB, PostgreSQL, SQLite, Valkey, DBeaver)?" && WANT_DB=1
 ask_yn "  Mạng & bảo mật + máy ảo (nmap, Wireshark, QEMU/virt-manager)?" && WANT_NETSEC=1
 ask_yn "  Văn phòng (WPS, ONLYOFFICE, font MS, Obsidian, công cụ PDF)?" && WANT_OFFICE=1
+WANT_HARDEN=0
+ask_yn "  Gia cố bảo mật (kernel, AppArmor, DNS mã hóa, tự khóa màn hình...)? [khuyên dùng]" && WANT_HARDEN=1
 ask_yn "  Zalo bản cộng đồng trên AUR (không chính thức)? (Không = dùng Zalo Web)" N && WANT_ZALO_AUR=1
 
 GIT_NAME="$(git config --global user.name 2>/dev/null || true)"
@@ -309,7 +311,16 @@ fi
 command -v tldr >/dev/null && run_sh "tldr --update >/dev/null 2>&1 || true"
 
 # =============================================================================
-step "9. Snapshot sau khi cài xong"
+step "9. Gia cố bảo mật"
+# =============================================================================
+if (( WANT_HARDEN )); then
+    bash "$REPO_DIR/scripts/harden.sh"     # DRY_RUN được truyền qua biến môi trường
+else
+    warn "Bỏ qua gia cố bảo mật. Chạy sau bằng: bash ~/arch-setup/scripts/harden.sh"
+fi
+
+# =============================================================================
+step "10. Snapshot sau khi cài xong"
 # =============================================================================
 run sudo snapper -c root create -d "Sau post-install (he thong hoan chinh)" || true
 
@@ -330,7 +341,9 @@ Việc tiếp theo:
   3. Super + /       → xem tất cả phím tắt
      Super + Space   → mở ứng dụng
      Super + ,       → cài đặt DMS (hình nền, theme, màu...)
-  4. (Tùy chọn) Tạo máy ảo Kali:  ~/arch-setup/scripts/setup-kali-vm.sh
-  5. Cập nhật máy mỗi tuần:  update
+  4. Kiểm tra bảo mật:  security-check
+  5. (Tùy chọn) Máy ảo Kali:  bash ~/arch-setup/scripts/setup-kali-vm.sh
+  6. (Nâng cao, sau vài ngày dùng ổn) Secure Boot:  bash ~/arch-setup/scripts/secure-boot.sh
+  7. Cập nhật máy mỗi tuần:  update
 
 EOF

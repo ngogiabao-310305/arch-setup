@@ -44,9 +44,11 @@ reboot
 ```
 Ở màn hình đăng nhập, chọn phiên **Hyprland**.
 
-### Giai đoạn 3 (tùy chọn): máy ảo Kali
+### Giai đoạn 3 (tùy chọn)
 ```bash
-bash ~/arch-setup/scripts/setup-kali-vm.sh
+security-check                                  # kiểm tra bảo mật
+bash ~/arch-setup/scripts/setup-kali-vm.sh      # máy ảo Kali
+bash ~/arch-setup/scripts/secure-boot.sh        # Secure Boot (nâng cao, làm sau khi máy chạy ổn)
 ```
 
 ---
@@ -129,15 +131,45 @@ lib/                  Hàm dùng chung, nhận diện phần cứng
 packages/*.txt        Danh sách gói theo nhóm (gói không có ở kho chính thức tự lấy từ AUR)
 dotfiles/<app>/       Cấu hình cá nhân (Stow; "dot-config" = ~/.config)
 templates/            File mẫu: chép 1 lần, sau đó app tự quản lý
-scripts/              Script thêm (máy ảo Kali...)
+system/               Cấu hình bảo mật hệ thống (/etc) — harden.sh cài vào máy
+scripts/              harden.sh (bảo mật), secure-boot.sh, setup-kali-vm.sh
 ```
 
 ## Bảo mật
-- **Không bao giờ** commit mật khẩu, SSH key, token (`.gitignore` đã chặn sẵn một số loại file).
-- Tài khoản `root` bị khóa, quản trị bằng `sudo`.
-- Firewall `ufw`: chặn mọi kết nối **vào**, cho phép kết nối **ra**.
-- User thuộc nhóm `docker`: có quyền tương đương root qua Docker. Tiện cho học tập, nhưng chỉ chạy image đáng tin cậy.
-- Gói AUR được cài với `--skipreview` để tự động. Muốn kiểm tra kỹ thì cài tay bằng `paru -S <gói>` để đọc PKGBUILD.
+
+### Các lớp bảo vệ
+| Lớp | Cách làm | Bảo vệ khỏi |
+|---|---|---|
+| Mã hóa ổ đĩa | LUKS2 toàn bộ hệ thống | Mất/bị trộm laptop |
+| Tài khoản | `root` bị khóa, quản trị qua `sudo` (hỏi lại sau 5 phút), `su` chỉ cho nhóm `wheel`, nhập sai 5 lần thì khóa 5 phút | Đoán mật khẩu, leo thang đặc quyền |
+| Tự khóa màn hình | 10 phút (cắm sạc) / 5 phút (pin) / khi gập máy. Chặn mở khóa bằng lệnh (malware không tự mở được). | Người khác dùng máy khi bạn rời đi |
+| Kernel | sysctl + tham số khởi động: ẩn địa chỉ kernel, chặn eBPF/kexec, xóa RAM khi giải phóng, ngẫu nhiên hóa bộ nhớ | Khai thác lỗ hổng kernel |
+| AppArmor | Giới hạn quyền từng chương trình | Chương trình bị chiếm quyền phá hệ thống |
+| Module kernel | Chặn giao thức/hệ thống file cũ, chặn FireWire (đọc trộm RAM) | Lỗ hổng trong code ít được bảo trì |
+| Firewall | `ufw` chặn mọi kết nối **vào**; mạng lab cách ly chỉ được DHCP/DNS | Bị quét, tấn công qua mạng |
+| Riêng tư mạng | MAC Wi-Fi ngẫu nhiên, IPv6 địa chỉ tạm, **DNS mã hóa** (DNS-over-TLS) | Bị theo dõi trên Wi-Fi công cộng, giả mạo DNS |
+| Dịch vụ dev | Docker và MariaDB chỉ nghe ở `127.0.0.1`; SSH server tắt (đã cấu hình an toàn sẵn) | Lộ database/web app đang code ra mạng |
+| Core dump | Tắt | Lộ mật khẩu còn trong RAM khi app crash |
+| Cập nhật | `update` + `arch-audit` (CVE) + `fwupd` (firmware) | Lỗ hổng đã biết |
+| Lab | Kali trong máy ảo, mạng `lab-net` cách ly | Công cụ hack/malware chạm máy thật |
+| Secure Boot *(tùy chọn)* | `scripts/secure-boot.sh`: khóa riêng (sbctl) + mật khẩu BIOS | Thay bootloader/kernel bằng bản cài mã độc |
+
+### Lệnh
+| Lệnh | Tác dụng |
+|---|---|
+| `security-check` | Kiểm tra nhanh các lớp bảo vệ, cổng đang mở, CVE |
+| `security-check --full` | Thêm quét Lynis: chấm điểm + gợi ý cải thiện |
+| `secure-dns off` / `on` | Tạm tắt DNS mã hóa khi Wi-Fi công cộng không hiện trang đăng nhập |
+| `bash scripts/harden.sh` | Áp dụng lại toàn bộ cấu hình bảo mật (file nằm trong `system/`) |
+
+### Lưu ý
+- **Mật khẩu mã hóa ổ đĩa** là lớp quan trọng nhất: nên dùng một câu dài (4–5 từ ngẫu nhiên). Quên là mất dữ liệu.
+- **Wi-Fi trường/công ty bắt đăng ký địa chỉ MAC:** MAC ngẫu nhiên có thể không vào được. Tắt cho riêng mạng đó: `nmcli connection modify "TÊN_WIFI" wifi.cloned-mac-address permanent`.
+- **Phân vùng EFI không mã hóa** (máy nào cũng vậy). Bật Secure Boot + mật khẩu BIOS để bảo vệ phần này.
+- User thuộc nhóm `docker` có quyền tương đương root. Chỉ chạy image đáng tin cậy.
+- Gói AUR được cài tự động (`--skipreview`). Muốn kiểm tra kỹ thì cài tay bằng `paru -S <gói>` để đọc PKGBUILD.
+- **Không bao giờ** commit mật khẩu, SSH key, token lên Git.
+- Đổi thời gian tự khóa: sửa `system/dms/cli-policy.json` (đơn vị: giây) rồi chạy `bash scripts/harden.sh`.
 
 ## Ghi công
 - Template Hyprland trong `templates/hypr-dms/` lấy từ [DankMaterialShell / Dux Modular Shell](https://github.com/AvengeMedia/DankMaterialShell) (MIT License).

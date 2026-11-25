@@ -1,0 +1,4 @@
+# sudo: chạy trong pseudo-terminal riêng, hỏi lại mật khẩu sau 5 phút
+Defaults use_pty
+Defaults timestamp_timeout=5
+Defaults passwd_tries=3
