@@ -1,0 +1,39 @@
+# =============================================================================
+# Gói cài bằng pacstrap ở GIAI ĐOẠN 1 (install.sh)
+# Chỉ những thứ cần để máy khởi động được, có mạng, có snapshot.
+# Microcode (intel-ucode / amd-ucode) được script tự thêm theo CPU.
+# =============================================================================
+
+# Hệ thống & kernel (linux-lts là kernel dự phòng khi kernel chính lỗi)
+base
+base-devel
+linux
+linux-lts
+linux-firmware
+sof-firmware            # âm thanh cho nhiều laptop đời mới
+
+# Ổ đĩa, mã hóa, snapshot
+btrfs-progs
+cryptsetup
+dosfstools
+snapper
+snap-pac                # tự chụp snapshot trước/sau mỗi lần pacman
+grub
+grub-btrfs              # thêm menu "boot vào snapshot" trong GRUB
+inotify-tools           # grub-btrfsd cần để theo dõi snapshot mới
+efibootmgr
+zram-generator
+
+# Mạng
+networkmanager
+
+# Tiện ích tối thiểu
+sudo
+zsh
+git
+neovim
+man-db
+man-pages
+reflector
+terminus-font           # font cho màn hình dòng lệnh
+pciutils                # lspci: nhận diện phần cứng

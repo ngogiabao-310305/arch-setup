@@ -1,0 +1,14 @@
+# =============================================================================
+# NHÓM: KDE Plasma — session DỰ PHÒNG (chọn ở màn hình đăng nhập SDDM)
+# Dùng khi Hyprland/DMS lỗi sau cập nhật mà bạn đang cần máy gấp.
+# =============================================================================
+plasma-desktop
+plasma-nm
+plasma-pa
+powerdevil
+kscreen
+bluedevil
+breeze-gtk
+kde-gtk-config
+systemsettings
+sddm-kcm

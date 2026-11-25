@@ -1,0 +1,12 @@
+# topgrade — cập nhật mọi thứ bằng 1 lệnh (được gọi từ lệnh "update")
+# Danh sách tùy chọn: https://github.com/topgrade-rs/topgrade/blob/main/config.example.toml
+[misc]
+disable = ["containers"]   # Docker image: tự "docker pull" khi cần
+cleanup = true
+
+[linux]
+arch_package_manager = "paru"
+show_arch_news = false     # lệnh "update" đã hiện tin tức Arch trước
+
+[firmware]
+upgrade = true

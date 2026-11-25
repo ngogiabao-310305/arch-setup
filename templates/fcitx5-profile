@@ -1,0 +1,18 @@
+[Groups/0]
+# Tên nhóm
+Name=Default
+# Bố cục bàn phím
+Default Layout=us
+# Bộ gõ mặc định
+DefaultIM=bamboo
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=bamboo
+Layout=
+
+[GroupOrder]
+0=Default

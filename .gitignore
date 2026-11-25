@@ -1,0 +1,17 @@
+# KHÔNG BAO GIỜ đưa lên Git: mật khẩu, key, token
+.env
+*.env
+*.key
+*.pem
+id_rsa*
+id_ed25519*
+*.gpg
+secrets/
+*token*
+.zshrc.local
+
+# Log khi cài (có thể chứa thông tin máy)
+*.log
+
+# File DMS tự sinh (nếu lỡ chép vào repo)
+dotfiles/hypr/dot-config/hypr/dms/

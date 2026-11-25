@@ -1,0 +1,19 @@
+# =============================================================================
+# NHÓM: Mạng, bảo mật cơ bản, máy ảo (Kali chạy trong máy ảo)
+# =============================================================================
+nmap
+wireshark-qt
+traceroute
+bind                    # lệnh dig, nslookup
+whois
+openbsd-netcat
+openvpn                 # kết nối lab TryHackMe / HackTheBox
+wireguard-tools
+# Máy ảo
+qemu-full
+libvirt
+virt-manager
+virt-install
+dnsmasq
+edk2-ovmf
+swtpm                   # TPM ảo (cần nếu sau này cài Windows 11 trong VM)

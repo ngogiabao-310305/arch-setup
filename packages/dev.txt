@@ -1,0 +1,10 @@
+# =============================================================================
+# NHÓM: Công cụ phát triển
+# =============================================================================
+visual-studio-code-bin
+postman-bin
+github-cli
+git-lfs
+docker
+docker-compose
+docker-buildx

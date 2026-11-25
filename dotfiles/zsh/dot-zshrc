@@ -1,0 +1,51 @@
+# =============================================================================
+# ~/.zshrc — cấu hình shell zsh
+# =============================================================================
+
+# ---- Lịch sử lệnh ----
+HISTFILE=~/.zsh_history
+HISTSIZE=50000
+SAVEHIST=50000
+setopt HIST_IGNORE_ALL_DUPS HIST_IGNORE_SPACE SHARE_HISTORY EXTENDED_HISTORY
+setopt AUTO_CD INTERACTIVE_COMMENTS
+
+# ---- Tự hoàn thành (Tab) ----
+fpath=(/usr/share/zsh/site-functions $fpath)
+autoload -Uz compinit && compinit
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'   # không phân biệt hoa/thường
+
+# ---- PATH ----
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
+export EDITOR=nvim VISUAL=nvim
+
+# ---- Công cụ ----
+command -v mise     >/dev/null && eval "$(mise activate zsh)"      # phiên bản ngôn ngữ theo project
+command -v zoxide   >/dev/null && eval "$(zoxide init zsh)"        # "z tên_thư_mục" để nhảy nhanh
+command -v starship >/dev/null && eval "$(starship init zsh)"      # prompt đẹp
+[[ -f /usr/share/fzf/key-bindings.zsh ]] && source /usr/share/fzf/key-bindings.zsh   # Ctrl+R tìm lịch sử
+[[ -f /usr/share/fzf/completion.zsh   ]] && source /usr/share/fzf/completion.zsh
+
+# ---- Viết tắt (alias) ----
+alias ls='eza --icons --group-directories-first'
+alias ll='eza -l --icons --git --group-directories-first'
+alias la='eza -la --icons --git --group-directories-first'
+alias tree='eza --tree --icons'
+alias cat='bat --paging=never'
+alias grep='grep --color=auto'
+alias ..='cd ..'
+alias ...='cd ../..'
+alias v='nvim'
+alias dotfiles='cd ~/arch-setup'
+alias snaps='snapper -c root list'                 # xem danh sách snapshot
+alias errors='journalctl -b -p err --no-pager'     # lỗi kể từ lần khởi động này
+alias ports='ss -tulpn'                            # cổng đang mở trên máy
+
+# ---- Plugin (phải nạp cuối) ----
+[[ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && \
+    source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+[[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && \
+    source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+# Cấu hình riêng của máy này (không đưa lên Git): ~/.zshrc.local
+[[ -f ~/.zshrc.local ]] && source ~/.zshrc.local

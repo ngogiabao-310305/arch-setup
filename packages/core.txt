@@ -1,0 +1,49 @@
+# =============================================================================
+# NHÓM: Nền tảng (luôn cài)
+# Gói không có trong kho chính thức sẽ tự được tìm trên AUR.
+# =============================================================================
+pacman-contrib          # paccache (dọn cache), pacdiff (xử lý .pacnew)
+arch-audit              # liệt kê gói có lỗ hổng CVE
+topgrade                # cập nhật mọi thứ bằng 1 lệnh
+fwupd                   # cập nhật firmware/BIOS
+xdg-user-dirs
+xdg-utils
+openssh
+curl
+wget
+rsync
+stow                    # quản lý dotfiles bằng symlink
+unzip
+zip
+7zip
+ntfs-3g                 # đọc/ghi ổ NTFS (USB/ổ Windows)
+exfatprogs
+udisks2
+gvfs
+flatpak                 # dự phòng khi app trên AUR bị lỗi
+# Terminal hiện đại
+btop
+fastfetch
+ripgrep
+fd
+fzf
+bat
+eza
+zoxide
+tmux
+jq
+tealdeer                # lệnh tldr: ví dụ ngắn gọn cho mỗi lệnh
+starship                # prompt đẹp cho zsh
+zsh-autosuggestions
+zsh-syntax-highlighting
+zsh-completions
+# Laptop & phần cứng
+power-profiles-daemon
+bluez
+bluez-utils
+brightnessctl
+playerctl
+# Bảo mật hệ thống
+ufw                     # firewall: chặn kết nối vào
+gnome-keyring           # lưu mật khẩu/token cho VS Code, Brave...
+libsecret

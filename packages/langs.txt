@@ -1,0 +1,43 @@
+# =============================================================================
+# NHÓM: Ngôn ngữ lập trình
+# =============================================================================
+# C / C++ / Assembly
+gcc
+clang
+llvm
+lldb
+gdb
+make
+cmake
+ninja
+valgrind
+nasm
+strace
+ltrace
+# Python (thư viện cài theo từng project bằng uv, không cài vào hệ thống)
+python
+python-pip
+uv
+# JavaScript / TypeScript
+nodejs
+npm
+pnpm
+typescript
+# Java (bản mới nhất + bản LTS 21)
+jdk-openjdk
+jdk21-openjdk
+maven
+gradle
+# C#
+dotnet-sdk
+# PHP
+php
+composer
+# Go, Rust, Lua
+go
+rustup
+lua
+# Script
+shellcheck              # kiểm tra lỗi script bash
+# Quản lý nhiều phiên bản ngôn ngữ theo từng project
+mise

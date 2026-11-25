@@ -1,0 +1,14 @@
+# =============================================================================
+# NHÓM: Văn phòng & học tập
+# =============================================================================
+wps-office              # WPS bản quốc tế (AUR)
+freetype2-wps           # sửa lỗi chữ bị đậm quá mức trong WPS
+libtiff5                # sửa lỗi WPS PDF không mở được
+ttf-ms-fonts            # Times New Roman, Arial... (báo cáo ở trường cần)
+onlyoffice-bin          # dự phòng, mở .docx giống Word nhất
+obsidian
+pdfarranger             # gộp/tách/xoay trang PDF
+ghostscript             # nén PDF (lệnh: pdf-compress)
+ocrmypdf                # PDF scan → PDF tìm kiếm được chữ
+tesseract-data-vie
+tesseract-data-eng

@@ -1,0 +1,21 @@
+{
+    "editor.fontFamily": "'JetBrainsMono Nerd Font', 'monospace'",
+    "editor.fontSize": 14,
+    "editor.fontLigatures": true,
+    "editor.formatOnSave": true,
+    "editor.minimap.enabled": false,
+    "editor.smoothScrolling": true,
+    "editor.cursorSmoothCaretAnimation": "on",
+    "editor.bracketPairColorization.enabled": true,
+    "terminal.integrated.fontFamily": "'JetBrainsMono Nerd Font'",
+    "terminal.integrated.defaultProfile.linux": "zsh",
+    "window.titleBarStyle": "custom",
+    "window.menuBarVisibility": "toggle",
+    "workbench.startupEditor": "none",
+    "files.autoSave": "onFocusChange",
+    "files.trimTrailingWhitespace": true,
+    "git.autofetch": true,
+    "python.terminal.activateEnvironment": true,
+    "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" },
+    "telemetry.telemetryLevel": "off"
+}
