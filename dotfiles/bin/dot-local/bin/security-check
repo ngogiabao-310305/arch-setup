@@ -1,36 +1,43 @@
 #!/usr/bin/env bash
-# security-check — kiểm tra nhanh tình trạng bảo mật của máy
-#   security-check         → kiểm tra nhanh
-#   security-check --full  → thêm quét chi tiết bằng Lynis (vài phút, có điểm số + gợi ý)
 set -uo pipefail
 B=$'\033[1m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[0m'
 h() { printf '\n%s== %s ==%s\n' "$B" "$*" "$R"; }
 yes_no() { if eval "$2" >/dev/null 2>&1; then printf '  %s✓%s %s\n' "$G" "$R" "$1"; else printf '  %s✗%s %s\n' "$Y" "$R" "$1"; fi; }
 
-h "Các lớp bảo vệ"
-yes_no "Ổ đĩa được mã hóa (LUKS)"            "lsblk -o TYPE | grep -q crypt"
-yes_no "Firewall ufw đang bật"               "sudo ufw status | grep -q 'Status: active'"
-yes_no "AppArmor đang chạy"                  "sudo aa-status --enabled"
-yes_no "DNS mã hóa (DNS-over-TLS)"           "test -f /etc/systemd/resolved.conf.d/10-dns-over-tls.conf"
-yes_no "Tài khoản root bị khóa"              "sudo passwd -S root | grep -qE ' (L|LK) '"
-yes_no "SSH server đang TẮT"                 "! systemctl is-active -q sshd"
-yes_no "Tham số bảo mật kernel đang áp dụng" "grep -q init_on_free=1 /proc/cmdline"
-yes_no "Secure Boot đang bật"                "bootctl status 2>/dev/null | grep -qi 'Secure Boot: enabled'"
+h "Security controls"
+yes_no "LUKS disk encryption"            "lsblk -o TYPE | grep -q crypt"
+yes_no "UFW active"               "sudo ufw status | grep -q 'Status: active'"
+yes_no "AppArmor enabled"                  "sudo aa-status --enabled"
+yes_no "Encrypted DNS (DNS over TLS)"           "LC_ALL=C resolvectl status | grep -E '(^|[[:space:]])[+]DNSOverTLS([[:space:]]|$)' >/dev/null"
+yes_no "Root account locked"              "sudo passwd -S root | grep -qE ' (L|LK) '"
+yes_no "SSH server stopped"                 "! systemctl is-active -q sshd.service sshd.socket"
+yes_no "Kernel hardening options active" "grep -q init_on_free=1 /proc/cmdline"
+yes_no "Secure Boot enabled"                "bootctl status 2>/dev/null | grep -qi 'Secure Boot: enabled'"
 
-h "Cổng mạng đang mở (nghe kết nối)"
+h "Listening network sockets"
 ss -tulpnH 2>/dev/null | awk '{print "  " $1 "  " $5}' | sort -u
-echo "  (127.0.0.1 / ::1 = chỉ máy này truy cập được → an toàn)"
+echo "  (127.0.0.1 and ::1 accept connections from this host.)"
 
-h "Lỗ hổng đã biết trong các gói đang cài"
-out="$(arch-audit 2>/dev/null)"; [[ -n "$out" ]] && echo "$out" | sed 's/^/  /' || echo "  Không có."
+h "Arch Security Tracker matches"
+audit_status=0
+if ! out="$(arch-audit)"; then
+    echo "  Could not check the Arch Security Tracker." >&2
+    audit_status=1
+elif [[ -n "$out" ]]; then
+    printf '%s\n' "$out" | sed 's/^/  /'
+else
+    echo "  No matching advisories were found in the tracker."
+fi
 
-h "Đăng nhập sai gần đây"
+h "Recent failed login attempts"
 faillock --user "$USER" 2>/dev/null | tail -n +2 | sed 's/^/  /'
 
 if [[ "${1:-}" == "--full" ]]; then
-    h "Quét chi tiết bằng Lynis"
+    h "Lynis audit"
     sudo lynis audit system --quick --no-colors | grep -E "Hardening index|Warning|Suggestion" | head -40
-    echo "  Báo cáo đầy đủ: sudo less /var/log/lynis.log"
+    echo "  Full report: sudo less /var/log/lynis.log"
 else
-    echo; echo "Quét chi tiết + chấm điểm: security-check --full"
+    echo; echo "Run the full Lynis audit: security-check --full"
 fi
+
+exit "$audit_status"

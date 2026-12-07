@@ -1,3 +1,2 @@
-# MariaDB chỉ nhận kết nối từ chính máy này
 [mysqld]
 bind-address = 127.0.0.1

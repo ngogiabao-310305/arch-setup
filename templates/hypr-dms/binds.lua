@@ -1,5 +1,3 @@
--- Template gốc từ DankMaterialShell / Dux Modular Shell (MIT License)
--- https://github.com/AvengeMedia/DankMaterialShell — post-install.sh chỉ chép file này nếu chưa có.
 -- DMS default keybinds (Hyprland 0.55+ Lua)
 -- dms setup replaces this file with the stock set; a changed copy is kept in ../.dms-backups/.
 -- Put your own binds and overrides in binds-user.lua, which setup never touches.

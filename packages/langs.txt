@@ -1,5 +1,4 @@
 # =============================================================================
-# NHÓM: Ngôn ngữ lập trình
 # =============================================================================
 # C / C++ / Assembly
 gcc
@@ -14,7 +13,6 @@ valgrind
 nasm
 strace
 ltrace
-# Python (thư viện cài theo từng project bằng uv, không cài vào hệ thống)
 python
 python-pip
 uv
@@ -23,7 +21,6 @@ nodejs
 npm
 pnpm
 typescript
-# Java (bản mới nhất + bản LTS 21)
 jdk-openjdk
 jdk21-openjdk
 maven
@@ -38,6 +35,5 @@ go
 rustup
 lua
 # Script
-shellcheck              # kiểm tra lỗi script bash
-# Quản lý nhiều phiên bản ngôn ngữ theo từng project
+shellcheck
 mise

@@ -1,21 +1,17 @@
 #!/usr/bin/env bash
-# secure-dns — bật/tắt DNS mã hóa (DNS-over-TLS)
-#   secure-dns off     → tạm tắt (khi Wi-Fi công cộng cần trang đăng nhập)
-#   secure-dns on      → bật lại (NHỚ bật lại sau khi đăng nhập Wi-Fi xong)
-#   secure-dns status  → xem trạng thái
 set -euo pipefail
 conf=/etc/systemd/resolved.conf.d/10-dns-over-tls.conf
 case "${1:-status}" in
   off)
     [[ -f "$conf" ]] && sudo mv "$conf" "$conf.disabled"
     sudo systemctl restart systemd-resolved
-    echo "DNS mã hóa: TẮT (đang dùng DNS của mạng Wi-Fi). Đăng nhập xong nhớ chạy: secure-dns on" ;;
+    echo "Encrypted DNS is off. After signing in, run: secure-dns on" ;;
   on)
     [[ -f "$conf.disabled" ]] && sudo mv "$conf.disabled" "$conf"
     sudo systemctl restart systemd-resolved
-    echo "DNS mã hóa: BẬT" ;;
+    echo "Encrypted DNS is on" ;;
   status)
-    if [[ -f "$conf" ]]; then echo "DNS mã hóa: BẬT"; else echo "DNS mã hóa: TẮT"; fi
+    if [[ -f "$conf" ]]; then echo "Encrypted DNS is on"; else echo "Encrypted DNS is off"; fi
     resolvectl status | sed -n '1,12p' ;;
-  *) echo "Dùng: secure-dns on|off|status"; exit 1 ;;
+  *) echo "Usage: secure-dns on|off|status"; exit 1 ;;
 esac

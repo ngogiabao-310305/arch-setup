@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+[[ ${2:-} == /boot/initramfs-linux-lts.img ]] || exit 0
+state=/etc/secure-boot-arch
+[[ -s "$state/primary" && -s "$state/esp-partuuid" ]] || exit 0
+fail() { printf 'Arch LTS UKI: %s\n' "$*" >&2; exit 1; }
+
+version=${KERNELVERSION:-}
+kernel=${1:-}
+[[ $version =~ ^[0-9][0-9A-Za-z._+-]*-lts$ && -s $kernel ]] ||
+    fail 'The hook did not receive an LTS kernel.'
+[[ $(cat "/usr/lib/modules/$version/pkgbase") == linux-lts ]] ||
+    fail 'The installed kernel is not from the linux-lts package.'
+
+[[ $(findmnt -n -o FSTYPE --mountpoint /boot) == vfat ]] ||
+    fail 'Mount the EFI System Partition at /boot first.'
+esp=$(findmnt -n -o SOURCE --mountpoint /boot)
+[[ $(lsblk -dnro PARTUUID -- "$esp") == "$(<"$state/esp-partuuid")" ]] ||
+    fail 'The EFI System Partition does not match the configured partition.'
+primary=$(<"$state/primary")
+[[ $primary =~ ^/EFI/[[:alnum:]_.-]+/[[:alnum:]_.-]+[.]efi$ ]] ||
+    fail 'The configured EFI path is invalid.'
+[[ -s "$state/cmdline" && -s "$state/db.key" && -s "$state/db.crt" ]] ||
+    fail 'The command line or signing material is missing.'
+
+exec 9>/run/arch-lts-uki.lock
+flock -n 9 || fail 'Another update is already running.'
+scratch=$(mktemp -d)
+temporary=
+trap 'if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi; rm -rf -- "$scratch"' EXIT
+
+mkinitcpio --nopost -k "$version" --kernelimage "$kernel" \
+    --cmdline "$state/cmdline" --uki "$scratch/unsigned.efi"
+objcopy --dump-section ".uname=$scratch/uname" --dump-section ".cmdline=$scratch/cmdline" \
+    "$scratch/unsigned.efi" "$scratch/sections.efi"
+[[ $(tr -d '\000' < "$scratch/uname") == "$version" ]] || fail 'Embedded kernel version mismatch.'
+embedded=$(tr -d '\000' < "$scratch/cmdline" | sed 's/[[:blank:]]*$//')
+[[ "$embedded" == "$(sed 's/[[:blank:]]*$//' "$state/cmdline")" ]] ||
+    fail 'Embedded kernel command line mismatch.'
+sbsign --key "$state/db.key" --cert "$state/db.crt" --output "$scratch/signed.efi" "$scratch/unsigned.efi"
+sbverify --cert "$state/db.crt" "$scratch/signed.efi"
+
+if [[ ${ARCH_LTS_UKI_CHECK_ONLY:-0} == 1 ]]; then
+    printf 'Built and verified LTS UKI %s.\n' "$version"
+    exit 0
+fi
+
+replace_image() {
+    local destination=$1
+    mkdir -p -- "$(dirname -- "$destination")"
+    temporary=$(mktemp --tmpdir="$(dirname -- "$destination")" .arch-lts.XXXXXXXX)
+    cp -- "$scratch/signed.efi" "$temporary"
+    cmp -s -- "$scratch/signed.efi" "$temporary" || fail 'The image copied to the ESP does not match.'
+    sync "$temporary"
+    mv -T -- "$temporary" "$destination"
+    temporary=
+    sync -f /boot
+}
+
+if [[ -e "/boot$primary" ]]; then
+    sbverify --cert "$state/db.crt" "/boot$primary" || fail 'The current destination is signed with another certificate.'
+fi
+fallback=/boot/EFI/BOOT/BOOTX64.EFI
+manage_fallback=0
+if [[ -f "$state/manage-fallback" && "/boot$primary" != "$fallback" ]]; then
+    if [[ -e $fallback ]]; then
+        sbverify --cert "$state/db.crt" "$fallback" ||
+            fail 'The fallback belongs to another loader. Back it up before adopting it.'
+    fi
+    manage_fallback=1
+fi
+replace_image "/boot$primary"
+if (( manage_fallback )); then replace_image "$fallback"; fi
+printf 'Installed signed LTS UKI %s at %s.\n' "$version" "$primary"

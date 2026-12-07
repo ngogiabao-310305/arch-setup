@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# pdf-compress — nén file PDF cho nhẹ trước khi nộp bài
-#   pdf-compress baocao.pdf            → baocao-nen.pdf (chất lượng in ấn)
-#   pdf-compress baocao.pdf screen     → nén mạnh hơn (đọc trên màn hình)
-# Mức: screen (nhỏ nhất) < ebook < printer < prepress (đẹp nhất)
 set -euo pipefail
-in="${1:?Dùng: pdf-compress file.pdf [screen|ebook|printer]}"
+in="${1:?Usage: pdf-compress file.pdf [screen|ebook|printer]}"
 level="${2:-ebook}"
 out="${in%.pdf}-nen.pdf"
 gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.6 -dPDFSETTINGS="/$level" \
    -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$out" "$in"
-printf 'Trước: %s  →  Sau: %s  (%s)\n' "$(du -h "$in" | cut -f1)" "$(du -h "$out" | cut -f1)" "$out"
+printf 'Before: %s  →  After: %s  (%s)\n' "$(du -h "$in" | cut -f1)" "$(du -h "$out" | cut -f1)" "$out"

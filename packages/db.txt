@@ -1,8 +1,7 @@
 # =============================================================================
-# NHÓM: Cơ sở dữ liệu (KHÔNG tự chạy khi bật máy — cần thì: sudo systemctl start mariadb)
 # =============================================================================
-mariadb                 # tương thích MySQL (dùng cho Node/Express)
+mariadb
 postgresql
 sqlite
-valkey                  # bản thay thế Redis trên Arch
-dbeaver                 # GUI quản lý mọi loại database
+valkey
+dbeaver

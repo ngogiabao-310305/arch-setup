@@ -1,83 +1,105 @@
 #!/usr/bin/env bash
-# =============================================================================
-# secure-boot.sh — Bật SECURE BOOT bằng khóa của riêng bạn (sbctl)
-#
-# ⚠️  NÂNG CAO. Chỉ làm khi máy đã cài xong và chạy ổn định vài ngày.
-#     Chạy:  bash ~/arch-setup/scripts/secure-boot.sh
-#
-# Secure Boot làm gì? Firmware chỉ chạy bootloader/kernel có CHỮ KÝ của bạn.
-# Kẻ có máy trong tay không thể thay GRUB/kernel bằng bản cài mã độc
-# (ví dụ để ghi lại mật khẩu mã hóa ổ đĩa khi bạn gõ).
-#
-# Quy trình (script sẽ hướng dẫn từng bước):
-#   1. Vào BIOS → Secure Boot → chuyển sang "Setup Mode" (Reset/Clear keys)
-#   2. Chạy script → tạo khóa riêng, nạp khóa vào firmware (kèm khóa Microsoft
-#      để card mạng/màn hình của laptop vẫn khởi động được), ký GRUB + kernel
-#   3. Vào BIOS → BẬT Secure Boot → đặt MẬT KHẨU BIOS (để không ai tắt được)
-#
-# Sau này mỗi lần cập nhật kernel/GRUB, sbctl TỰ ĐỘNG ký lại (pacman hook).
-# =============================================================================
-set -Eeuo pipefail
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../lib/common.sh
-source "$REPO_DIR/lib/common.sh"
+set -euo pipefail
+umask 077
 
-[[ $EUID -ne 0 ]] || die "Chạy bằng user thường."
-[[ -d /sys/firmware/efi ]] || die "Máy không boot UEFI."
-sudo -v
-pacman -Qq sbctl >/dev/null 2>&1 || sudo pacman -S --needed --noconfirm sbctl
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$repo/lib/common.sh"
 
-step "Kiểm tra trạng thái Secure Boot"
-sudo sbctl status || true
-
-if sudo sbctl status 2>/dev/null | grep -qiE 'Secure Boot:.*Enabled'; then
-    ok "Secure Boot đã bật rồi."
-    sudo sbctl verify || true
-    exit 0
-fi
-
-if ! sudo sbctl status 2>/dev/null | grep -qiE 'Setup Mode:.*Enabled'; then
+usage() {
     cat <<'EOF'
+Usage:
+  bash scripts/secure-boot.sh --status
+  sudo bash scripts/secure-boot.sh --prepare [--primary /EFI/Arch/arch-lts.efi]
+  sudo bash scripts/secure-boot.sh --prepare --primary /EFI/.../arch-lts.efi --manage-fallback
 
-Firmware CHƯA ở Setup Mode. Hãy:
-  1. Khởi động lại, vào BIOS (thường F2 / Del / F10 / Esc)
-  2. Mục Security / Boot → Secure Boot
-  3. Chọn "Reset to Setup Mode" hoặc "Clear All Secure Boot Keys"
-     (KHÔNG chọn "Restore Factory Keys")
-  4. Lưu, khởi động lại vào Arch, rồi chạy lại script này.
-
-Lệnh vào thẳng BIOS:  systemctl reboot --firmware-setup
+Prepare a signed Arch LTS UKI and install its mkinitcpio hook. Enroll the
+public certificate and select the primary path in your firmware.
+--manage-fallback adopts an existing fallback signed by the same certificate.
 EOF
+}
+
+action=status
+primary=/EFI/Arch/arch-lts.efi
+manage_fallback=0
+while (( $# )); do
+    case $1 in
+        --status) action=status ;;
+        --prepare) action=prepare ;;
+        --primary) (( $# >= 2 )) || die 'Missing EFI path.'; primary=$2; shift ;;
+        --manage-fallback) manage_fallback=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "Unknown option: $1" ;;
+    esac
+    shift
+done
+
+[[ -d /sys/firmware/efi/efivars ]] || die 'Boot in UEFI mode first.'
+if [[ $action == status ]]; then
+    bootctl --no-pager status
+    efibootmgr
+    df -h /boot /sys/firmware/efi/efivars
     exit 0
 fi
 
-warn "Sắp tạo khóa và nạp vào firmware. Nếu không chắc chắn, bấm Ctrl+C để dừng."
-ask_yn "Tiếp tục?" N || die "Đã hủy."
-
-step "1/4 Tạo khóa Secure Boot riêng"
-[[ -d /var/lib/sbctl/keys ]] || sudo sbctl create-keys
-
-step "2/4 Nạp khóa vào firmware (kèm khóa Microsoft — bắt buộc trên nhiều laptop)"
-sudo sbctl enroll-keys --microsoft
-
-step "3/4 Cài lại GRUB ở chế độ tương thích Secure Boot"
-sudo grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --modules="tpm" --disable-shim-lock
-sudo grub-install --target=x86_64-efi --efi-directory=/boot --removable --modules="tpm" --disable-shim-lock
-sudo grub-mkconfig -o /boot/grub/grub.cfg
-
-step "4/4 Ký bootloader và kernel"
-for f in /boot/EFI/GRUB/grubx64.efi /boot/EFI/BOOT/BOOTX64.EFI /boot/vmlinuz-linux /boot/vmlinuz-linux-lts; do
-    [[ -f "$f" ]] && sudo sbctl sign -s "$f"
+(( EUID == 0 )) || die 'Run --prepare with sudo from your installed Arch system.'
+[[ $primary =~ ^/EFI/[[:alnum:]_.-]+/[[:alnum:]_.-]+[.]efi$ ]] ||
+    die 'Use a path such as /EFI/Arch/arch-lts.efi.'
+[[ $(findmnt -nro FSTYPE --mountpoint /boot) == vfat ]] || die 'Mount the ESP at /boot.'
+esp=$(findmnt -nro SOURCE --mountpoint /boot)
+partuuid=$(lsblk -dnro PARTUUID -- "$esp")
+[[ $partuuid =~ ^[[:xdigit:]-]{36}$ ]] || die 'Could not identify the GPT EFI partition.'
+for bin in openssl objcopy sbsign sbverify mkinitcpio; do
+    command -v "$bin" >/dev/null || die "Missing $bin. Install openssl, binutils and sbsigntools."
 done
-sudo sbctl verify
 
-cat <<EOF
+state=/etc/secure-boot-arch
+install -d -m 700 "$state"
+if [[ ! -f $state/db.key && ! -f $state/db.crt ]]; then
+    secure_boot=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+    [[ $(od -An -j4 -N1 -tu1 "$secure_boot" | tr -d '[:space:]') == 0 ]] ||
+        die 'Secure Boot is on and this installation has no matching signing key.'
+    keys=$(mktemp -d --tmpdir="$state")
+    trap 'rm -rf -- "$keys"' EXIT
+    openssl req -new -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+        -subj '/CN=Arch Linux Local UKI/' -keyout "$keys/db.key" -out "$keys/db.crt"
+    install -m 600 "$keys/db.key" "$keys/db.crt" "$state/"
+fi
+[[ -s $state/db.key && -s $state/db.crt ]] || die 'The signing key pair is incomplete.'
 
-${C_GREEN}${C_BOLD}Đã ký xong!${C_RESET} Việc cuối cùng (làm trong BIOS):
-  1. systemctl reboot --firmware-setup
-  2. BẬT Secure Boot
-  3. Đặt MẬT KHẨU BIOS (Supervisor/Administrator password) — để không ai tắt Secure Boot được
-  4. Lưu và khởi động lại → kiểm tra bằng: security-check
+save_once() {
+    local name=$1 value=$2
+    if [[ -e $state/$name ]]; then
+        [[ $(<"$state/$name") == "$value" ]] || die "Existing $state/$name differs."
+    else
+        printf '%s\n' "$value" > "$state/$name"
+    fi
+}
 
-Lỡ không khởi động được: vào BIOS TẮT Secure Boot là máy chạy lại bình thường.
-EOF
+if [[ ! -s $state/cmdline ]]; then
+    read -r -a args < /proc/cmdline
+    cmdline=()
+    for token in "${args[@]}"; do
+        case $token in BOOT_IMAGE=*|initrd=*) ;; *) cmdline+=("$token") ;; esac
+    done
+    [[ " ${cmdline[*]} " =~ rd[.]luks[.]name=[[:xdigit:]-]+=cryptroot[[:space:]] ]] ||
+        die 'Boot the installed encrypted Arch system before preparing its UKI.'
+    save_once cmdline "${cmdline[*]}"
+fi
+if (( manage_fallback )); then
+    sbverify --cert "$state/db.crt" /boot/EFI/BOOT/BOOTX64.EFI ||
+        die 'The fallback must already be signed by the local certificate.'
+fi
+save_once primary "$primary"
+save_once esp-partuuid "$partuuid"
+version=$(pacman -Qlq linux-lts | sed -nE 's@^/usr/lib/modules/([^/]+)/pkgbase$@\1@p')
+[[ $version =~ ^[0-9][0-9A-Za-z._+-]*-lts$ ]] || die 'Could not identify the installed LTS kernel.'
+
+hook=$repo/system/mkinitcpio/post/90-arch-lts-uki
+ARCH_LTS_UKI_CHECK_ONLY=1 KERNELVERSION="$version" bash "$hook" /boot/vmlinuz-linux-lts /boot/initramfs-linux-lts.img
+if (( manage_fallback )); then touch "$state/manage-fallback"; fi
+KERNELVERSION="$version" bash "$hook" /boot/vmlinuz-linux-lts /boot/initramfs-linux-lts.img
+install -D -m 700 "$hook" /etc/initcpio/post/90-arch-lts-uki
+openssl x509 -in "$state/db.crt" -outform DER -out "/boot$(dirname -- "$primary")/ArchBoot.cer"
+sync -f /boot
+printf 'Signed UKI: %s\nPublic certificate: %s/ArchBoot.cer\n' "$primary" "$(dirname -- "$primary")"
+printf '%s\n' 'Use the firmware menus to add the boot path and append the certificate to db if needed.'

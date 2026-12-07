@@ -1,0 +1,12 @@
+{
+  "acMonitorTimeout": 0,
+  "acPostLockMonitorTimeout": 0,
+  "acSuspendTimeout": 0,
+  "batteryChargeLimit": 80,
+  "batteryMonitorTimeout": 3600,
+  "batteryNotifyChargeLimit": false,
+  "batteryPostLockMonitorTimeout": 3600,
+  "batteryScaleToChargeLimit": false,
+  "batterySuspendTimeout": 3600,
+  "lockAtStartup": false
+}

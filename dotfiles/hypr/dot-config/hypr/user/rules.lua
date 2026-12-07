@@ -1,9 +1,6 @@
 -- =============================================================================
--- user/rules.lua — Quy tắc cửa sổ cho từng app
--- Xem tên "class" của app đang mở bằng lệnh: hyprctl clients
 -- =============================================================================
 
--- Cửa sổ nhỏ nên nổi (floating) thay vì chia ô
 local floating = {
     "^(pavucontrol)$",
     "^(org\\.pulseaudio\\.pavucontrol)$",
@@ -21,7 +18,6 @@ for i, class in ipairs(floating) do
     hl.window_rule({ name = "float-" .. i, match = { class = class }, float = true, center = true })
 end
 
--- Picture-in-Picture của Brave: nổi + ghim trên mọi workspace
 hl.window_rule({
     name  = "pip",
     match = { title = "^(Picture.in.[Pp]icture)$" },
@@ -29,13 +25,19 @@ hl.window_rule({
     pin   = true,
 })
 
--- Hộp thoại mở/lưu file luôn nổi giữa màn hình
 hl.window_rule({
     name  = "file-dialogs",
-    match = { title = "^(Open File|Save File|Open Folder|Save As|Mở tệp|Lưu tệp).*" },
+    match = { title = "^(Open File|Save File|Open Folder|Save As).*" },
     float = true,
     center = true,
 })
 
--- Tor Browser: giữ kích thước mặc định (chống fingerprinting) → để nổi
 hl.window_rule({ name = "tor", match = { class = "^(Tor Browser)$" }, float = true })
+
+-- The optional plugin must be rebuilt when Hyprland's ABI changes.
+local native_frame = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/native-frame-current.so"
+local native_frame_file = io.open(native_frame, "rb")
+if native_frame_file then
+    native_frame_file:close()
+    hl.plugin.load(native_frame)
+end

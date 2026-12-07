@@ -1,5 +1,4 @@
 # Ghostty — terminal (https://ghostty.org/docs/config)
-# Màu lấy từ theme "dankcolors" do DMS tự sinh theo hình nền.
 theme = dankcolors
 
 font-family = JetBrainsMono Nerd Font
@@ -29,3 +28,6 @@ keybind = ctrl+shift+t=new_tab
 keybind = ctrl+plus=increase_font_size:1
 keybind = ctrl+minus=decrease_font_size:1
 keybind = ctrl+zero=reset_font_size
+
+keybind = performable:ctrl+c=copy_to_clipboard
+keybind = ctrl+v=paste_from_clipboard

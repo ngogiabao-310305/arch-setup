@@ -1,0 +1,2 @@
+# Allow the camera hotkey to load or unload the UVC driver.
+%wheel ALL=(root) NOPASSWD: /usr/bin/modprobe -r uvcvideo, /usr/bin/modprobe uvcvideo

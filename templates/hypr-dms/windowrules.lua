@@ -1,3 +1,1 @@
--- Template gốc từ DankMaterialShell / Dux Modular Shell (MIT License)
--- https://github.com/AvengeMedia/DankMaterialShell — post-install.sh chỉ chép file này nếu chưa có.
 -- Window rules. Deploy writes ~/.config/hypr/dms/windowrules.lua
