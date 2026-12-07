@@ -1,5 +1,4 @@
 # =============================================================================
-# NHÓM: Giao diện Hyprland + DMS (luôn cài)
 # =============================================================================
 hyprland
 xdg-desktop-portal-hyprland
@@ -7,23 +6,21 @@ xdg-desktop-portal-gtk
 qt5-wayland
 qt6-wayland
 qt6ct
-nwg-look                # chỉnh theme GTK bằng giao diện
-sddm                    # màn hình đăng nhập (chọn Hyprland hoặc KDE)
-# Âm thanh
+nwg-look
+sddm
 pipewire
 pipewire-pulse
 pipewire-alsa
 pipewire-jack
 wireplumber
 pavucontrol
-# Clipboard, chụp/quay màn hình
 wl-clipboard
 cliphist
 grim
 slurp
-satty                   # chú thích ảnh chụp màn hình
+satty
 obs-studio
-gpu-screen-recorder     # quay màn hình bằng GPU, có instant replay
+gpu-screen-recorder
 # Terminal & file
 ghostty
 dolphin
@@ -35,13 +32,11 @@ kdeconnect
 kio-extras
 ffmpegthumbs
 kdegraphics-thumbnailers
-# Bộ gõ tiếng Việt
 fcitx5
 fcitx5-qt
 fcitx5-gtk
 fcitx5-configtool
 fcitx5-bamboo
-# Font, icon, con trỏ
 noto-fonts
 noto-fonts-cjk
 noto-fonts-emoji
@@ -50,6 +45,9 @@ ttf-nerd-fonts-symbols
 inter-font
 papirus-icon-theme
 bibata-cursor-theme-bin
-# Trình duyệt
 brave-bin
 torbrowser-launcher
+python-gobject
+gtk4-layer-shell
+python-cairo
+patch

@@ -1,3 +1,2 @@
-# Công cụ Python cài riêng cho user bằng "uv tool install"
 jupyterlab
 ruff

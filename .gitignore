@@ -1,8 +1,10 @@
-# KHÔNG BAO GIỜ đưa lên Git: mật khẩu, key, token
+# Credentials and machine-local copies
 .env
 *.env
 *.key
 *.pem
+*.p12
+*.pfx
 id_rsa*
 id_ed25519*
 *.gpg
@@ -10,8 +12,12 @@ secrets/
 *token*
 .zshrc.local
 
-# Log khi cài (có thể chứa thông tin máy)
+# Install logs, caches, and generated disk images
 *.log
+__pycache__/
+*.py[cod]
+*.qcow2
+*.efi
 
-# File DMS tự sinh (nếu lỡ chép vào repo)
+# DMS owns generated Hyprland settings
 dotfiles/hypr/dot-config/hypr/dms/

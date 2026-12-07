@@ -1,0 +1,15 @@
+{
+    "id": "archSystemUpdate",
+    "name": "System Updates",
+    "description": "Update the Arch host and Kali guest from the dashboard.",
+    "version": "1.2.0",
+    "author": "Local",
+    "type": "dash",
+    "capabilities": ["dash-tab"],
+    "component": "./SystemUpdateTab.qml",
+    "icon": "system_update_alt",
+    "dash": {
+        "title": "Updates"
+    },
+    "requires_dms": ">=2.0.0"
+}

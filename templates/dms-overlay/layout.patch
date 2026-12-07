@@ -1,0 +1,1473 @@
+--- a/Common/SettingsTabs.qml
++++ b/Common/SettingsTabs.qml
+@@ -379,6 +379,13 @@
+                     "hint": I18n.tr("Charge limit, alerts, power profiles")
+                 }
+             ]
++        },
++        {
++            "id": "fan_mode",
++            "text": I18n.tr("Fan mode"),
++            "icon": "mode_fan",
++            "tabIndex": 100,
++            "hint": I18n.tr("Choose a cooling and performance mode")
+         },
+         {
+             "id": "network",
+--- a/DMSShell.qml
++++ b/DMSShell.qml
+@@ -57,6 +57,9 @@
+         osdSurfaceReloadTimer.restart();
+     }
+ 
++    LocalTextColorBindings {}
++    DolphinThemeSync {}
++
+     DesktopWidgetLayer {}
+ 
+     DesktopWidgetEditor {}
+--- /dev/null
++++ b/DolphinThemeSync.qml
+@@ -0,0 +1,23 @@
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import qs.Common
++
++QtObject {
++    id: root
++    readonly property string themeJson: JSON.stringify(Theme.currentThemeData)
++    onThemeJsonChanged: delay.restart()
++    Component.onCompleted: delay.restart()
++    property Timer delay: Timer {
++        interval: 350
++        onTriggered: {
++            if (worker.running) {
++                restart()
++                return
++            }
++            worker.command = ["python3", Quickshell.shellDir + "/scripts/sync-qt-theme.py", root.themeJson]
++            worker.running = true
++        }
++    }
++    property Process worker: Process {}
++}
+--- /dev/null
++++ b/LocalTextColorBindings.qml
+@@ -0,0 +1,43 @@
++import QtQuick
++import QtQml.Models
++import qs.Services
++import qs.Common
++
++QtObject {
++    id: root
++    property string pluginId
++    property var pluginService
++    property QtObject preferencesObject: QtObject {
++    id: colorStore
++    property int revision: 0
++    function get(key, fallback) {
++        const generation = revision
++        const light = Theme.isLightMode
++        const modeKey = (light ? "light_" : "dark_") + key
++        const previous = light ? PluginService.loadPluginData("shellTextColors", key, fallback) : fallback
++        return PluginService.loadPluginData("shellTextColors", modeKey, previous)
++    }
++    function set(key, value) {
++        PluginService.savePluginData("shellTextColors", (Theme.isLightMode ? "light_" : "dark_") + key, value)
++    }
++    property Connections changes: Connections {
++        target: PluginService
++        function onPluginDataChanged(pluginId) {
++            if (pluginId === "shellTextColors") colorStore.revision++
++        }
++    }
++}
++
++    property Instantiator colorBindings: Instantiator {
++        model: ["surfaceVariantText", "surfaceText", "primaryText"]
++        delegate: Binding {
++            required property string modelData
++            readonly property string mode: colorStore.get(modelData, "default")
++            target: Theme
++            property: modelData
++            when: mode !== "default"
++            value: mode === "primary" ? Theme.primary : mode === "secondary" ? Theme.secondary : colorStore.get(modelData + "Color", "#ffffff")
++            restoreMode: Binding.RestoreBindingOrValue
++        }
++    }
++}
+--- a/Modals/KeybindsContent.qml
++++ b/Modals/KeybindsContent.qml
+@@ -16,7 +16,7 @@
+     function getBindLabel(bind) {
+         if (!bind)
+             return "";
+-        var label = bind.desc || "";
++        var label = KeybindsService.descriptionLabel(bind.desc);
+         if (!label && bind.action) {
+             label = Actions.getActionLabel(bind.action, KeybindsService.currentProvider) || bind.action;
+         }
+--- a/Modals/Settings/SettingsContent.qml
++++ b/Modals/Settings/SettingsContent.qml
+@@ -539,6 +539,7 @@
+             "running_apps": "RunningAppsTab.qml",
+             "updater": "SoftwareUpdatesTab.qml",
+             "updater_changelog": "ChangelogTab.qml",
++            "fan_mode": "FanModeTab.qml",
+             "power_sleep": "PowerSleepTab.qml",
+             "clipboard": "ClipboardTab.qml",
+             "desktop_widgets": "DesktopWidgetsTab.qml",
+--- a/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
++++ b/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
+@@ -13,6 +13,8 @@
+     readonly property var audio: node?.audio ?? null
+     readonly property real maxVolume: isInput ? 100 : AudioService.sinkMaxVolume
+ 
++    readonly property real percent: !audio ? 0 : isInput ? Math.round(audio.volume * 100) : AudioService.outputPercent(audio.volume)
++
+     iconName: {
+         if (!isInput)
+             return AudioService.sinkVolumeIconName;
+@@ -27,7 +29,7 @@
+         const volume = audio.volume;
+         if (typeof volume !== "number" || isNaN(volume))
+             return "0%";
+-        return Math.round(volume * 100) + "%";
++        return percent + "%";
+     }
+     active: !!audio && !audio.muted
+     showExpand: true
+@@ -39,12 +41,12 @@
+                 anchors.verticalCenter: parent.verticalCenter
+                 width: Math.min(parent.width, parent.height)
+                 height: width
+-                value: root.audio ? Math.min(1, root.audio.volume * 100 / root.maxVolume) : -1
++                value: root.audio ? Math.min(1, root.percent / root.maxVolume) : -1
+                 ringColor: root.active ? Theme.primary : Theme.surfaceVariantText
+ 
+                 StyledText {
+                     anchors.centerIn: parent
+-                    text: root.audio ? Math.round(root.audio.volume * 100) + "%" : "--"
++                    text: root.audio ? root.percent + "%" : "--"
+                     font.pixelSize: Theme.fontSizeSmall
+                     font.weight: Theme.fontWeightMedium
+                     color: root.contentColor
+@@ -61,10 +63,11 @@
+     onWheel: wheelEvent => {
+         if (!audio)
+             return;
+-        const current = audio.volume * 100;
++        const current = percent;
+         const step = wheelEvent.angleDelta.y > 0 ? AudioService.wheelVolumeStep : -AudioService.wheelVolumeStep;
+         audio.muted = false;
+-        audio.volume = Math.max(0, Math.min(maxVolume, current + step)) / 100;
++        const ratio = Math.max(0, Math.min(maxVolume, current + step)) / 100;
++        audio.volume = isInput ? ratio : AudioService.outputLevel(ratio);
+         wheelEvent.accepted = true;
+     }
+     expandedContent: Component {
+--- a/Modules/ControlCenter/Widgets/AudioSliderRow.qml
++++ b/Modules/ControlCenter/Widgets/AudioSliderRow.qml
+@@ -11,7 +11,7 @@
+     property bool playFeedback: false
+ 
+     readonly property var audio: node?.audio ?? null
+-    readonly property real volumePercent: audio ? Math.round(audio.volume * 100) : 0
++    readonly property real volumePercent: audio ? (isInput ? Math.round(audio.volume * 100) : AudioService.outputPercent(audio.volume)) : 0
+     readonly property bool audible: !!audio && !audio.muted && audio.volume > 0
+ 
+     iconName: {
+@@ -38,7 +38,7 @@
+         if (!audio)
+             return;
+         SessionData.suppressOSDTemporarily();
+-        audio.volume = newValue / 100;
++        audio.volume = isInput ? newValue / 100 : AudioService.outputLevel(newValue / 100);
+         if (newValue > 0 && audio.muted)
+             audio.muted = false;
+         if (playFeedback)
+--- a/Modules/DBar/Widgets/ControlCenterButton.qml
++++ b/Modules/DBar/Widgets/ControlCenterButton.qml
+@@ -214,10 +214,10 @@
+         }
+ 
+         const maxVol = AudioService.sinkMaxVolume;
+-        const currentVolume = AudioService.sink.audio.volume * 100;
++        const currentVolume = AudioService.sinkVolumePercent;
+         const newVolume = delta > 0 ? Math.min(maxVol, currentVolume + step) : Math.max(0, currentVolume - step);
+         AudioService.sink.audio.muted = false;
+-        AudioService.sink.audio.volume = newVolume / 100;
++        AudioService.setVolume(newVolume);
+         AudioService.playVolumeChangeSoundIfEnabled();
+     }
+ 
+@@ -556,7 +556,7 @@
+                         NumericText {
+                             id: audioPercentV
+                             visible: verticalGroupItem.modelData.id === "audio" && root.showAudioPercent && isFinite(AudioService.sink?.audio?.volume)
+-                            text: Math.round((AudioService.sink?.audio?.volume ?? 0) * 100) + "%"
++                            text: AudioService.sinkVolumePercent + "%"
+                             reserveText: "100%"
+                             font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
+                             color: Theme.widgetTextColor
+@@ -755,7 +755,7 @@
+                                 NumericText {
+                                     id: audioPercent
+                                     visible: root.showAudioPercent && isFinite(AudioService.sink?.audio?.volume)
+-                                    text: Math.round((AudioService.sink?.audio?.volume ?? 0) * 100) + "%"
++                                    text: AudioService.sinkVolumePercent + "%"
+                                     reserveText: "100%"
+                                     font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
+                                     color: Theme.widgetTextColor
+--- a/Modules/DDash/Media/MediaChromeBase.qml
++++ b/Modules/DDash/Media/MediaChromeBase.qml
+@@ -79,6 +79,7 @@
+                 stableHeight: root.baseHeight
+                 activePlayer: root.activePlayer
+                 artUrl: root.artUrl
++                blurEnabled: false
+             }
+         }
+ 
+--- a/Modules/DDash/MediaPlayerTab.qml
++++ b/Modules/DDash/MediaPlayerTab.qml
+@@ -44,9 +44,25 @@
+         const id = activePlayer.identity.toLowerCase();
+         return id.includes("chrome") || id.includes("chromium");
+     }
+-    readonly property bool volumeAvailable: !!((activePlayer && activePlayer.volumeSupported && !__isChromeBrowser) || (AudioService.sink && AudioService.sink.audio))
+-    readonly property bool usePlayerVolume: activePlayer && activePlayer.volumeSupported && !__isChromeBrowser
+-    readonly property real reportedVolume: usePlayerVolume ? activePlayer.volume : (AudioService.sink?.audio?.volume ?? 0)
++    readonly property bool isBravePlayer: activePlayer?.identity?.toLowerCase() === "brave" ||
++        /^org\.mpris\.MediaPlayer2\.brave(?:\.|$)/.test(activePlayer?.dbusName ?? "")
++    // Brave exposes MPRIS Volume but ignores writes. Control its playback streams instead.
++    readonly property var braveStreams: isBravePlayer ? AudioService.pipewireNodes.filter(node => {
++        if (!node?.audio || !node.isSink || !node.isStream)
++            return false;
++        const props = node.properties ?? {};
++        const binary = (props["application.process.binary"] ?? "").toLowerCase();
++        const app = (props["application.name"] ?? "").toLowerCase();
++        return binary === "brave" || binary === "brave-browser" || app === "brave";
++    }) : []
++    readonly property bool useMprisVolume: !!activePlayer?.volumeSupported && !__isChromeBrowser && !isBravePlayer
++    readonly property bool usePlayerVolume: isBravePlayer || useMprisVolume
++    readonly property bool volumeAvailable: isBravePlayer ? braveStreams.length > 0 : (useMprisVolume || !!AudioService.sink?.audio)
++    readonly property real reportedVolume: {
++        if (isBravePlayer)
++            return Math.max(0, ...braveStreams.map(node => node.audio.muted ? 0 : AudioService.outputPercent(node.audio.volume) / 100));
++        return useMprisVolume ? activePlayer.volume : AudioService.sinkVolumePercent / 100;
++    }
+     readonly property real currentVolume: pendingVolume >= 0 ? pendingVolume : reportedVolume
+     readonly property real maxVolumePercent: usePlayerVolume ? 100 : AudioService.sinkMaxVolume
+ 
+@@ -59,7 +75,7 @@
+             clearPendingVolume();
+     }
+ 
+-    onUsePlayerVolumeChanged: clearPendingVolume()
++    onUseMprisVolumeChanged: clearPendingVolume()
+     onActivePlayerChanged: clearPendingVolume()
+ 
+     implicitWidth: DashMetrics.contentWidthFor(SettingsData.showWeekNumber, DashMetrics.panelColumnsFor(entryId))
+@@ -220,7 +236,15 @@
+             return;
+         const clamped = Math.min(maxVolumePercent / 100, Math.max(0, ratio));
+         SessionData.suppressOSDTemporarily();
+-        if (usePlayerVolume) {
++        if (isBravePlayer) {
++            for (const node of braveStreams) {
++                node.audio.volume = AudioService.outputLevel(clamped);
++                if (clamped > 0)
++                    node.audio.muted = false;
++            }
++            return;
++        }
++        if (useMprisVolume) {
+             pendingVolume = clamped;
+             pendingVolumeTimer.restart();
+             activePlayer.volume = clamped;
+@@ -229,7 +253,7 @@
+         const audio = AudioService.sink?.audio;
+         if (!audio)
+             return;
+-        audio.volume = clamped;
++        audio.volume = AudioService.outputLevel(clamped);
+         if (clamped > 0)
+             audio.muted = false;
+     }
+@@ -257,7 +281,14 @@
+     function toggleMute() {
+         if (!volumeAvailable)
+             return;
+-        if (!usePlayerVolume) {
++        if (isBravePlayer) {
++            SessionData.suppressOSDTemporarily();
++            const mute = braveStreams.some(node => !node.audio.muted);
++            for (const node of braveStreams)
++                node.audio.muted = mute;
++            return;
++        }
++        if (!useMprisVolume) {
+             SessionData.suppressOSDTemporarily();
+             AudioService.sink.audio.muted = !AudioService.sink.audio.muted;
+             return;
+--- a/Modules/OSD/VolumeOSD.qml
++++ b/Modules/OSD/VolumeOSD.qml
+@@ -30,7 +30,7 @@
+     onIconClicked: AudioService.toggleMute()
+     onLevelRequested: level => {
+         SessionData.suppressOSDTemporarily();
+-        audio.volume = level / 100;
++        AudioService.setVolume(level);
+     }
+ 
+     Connections {
+--- /dev/null
++++ b/Modules/Settings/CustomThemeEditor.qml
+@@ -0,0 +1,207 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Quickshell.Io
++import qs.Common
++import qs.DCommon.Widgets
++import qs.Modules.Settings.Widgets
++import qs.Services
++import "../../DCommon/Common/Contrast.js" as Contrast
++import "../../Common/StockThemes.js" as StockThemes
++
++SettingsCard {
++    id: root
++
++    tab: "theme"
++    tags: ["theme", "colors", "custom"]
++    title: "Customize colors"
++    settingKey: "localCustomThemeEditor"
++    iconName: "palette"
++
++    readonly property string themeFile: Paths.strip(Paths.config) + "/custom-palette.json"
++    readonly property string colorMode: Theme.isLightMode ? "light" : "dark"
++    readonly property string editingContext: [Theme.currentThemeName, SettingsData.customThemeFile, colorMode].join("|")
++    readonly property var colorFields: [
++        {
++            key: "primary",
++            label: "Accent color"
++        },
++        {
++            key: "surface",
++            label: "Panel background"
++        },
++        {
++            key: "surfaceContainer",
++            label: "Card background"
++        },
++        {
++            key: "surfaceText",
++            label: "Text color"
++        }
++    ]
++    readonly property bool hasChanges: Object.keys(draft).length > 0
++    readonly property bool lowTextContrast: {
++        const foreground = draftColor("surfaceText");
++        return Contrast.ratio(foreground, draftColor("surface")) < 4.5 ||
++            Contrast.ratio(foreground, draftColor("surfaceContainer")) < 4.5;
++    }
++    property var draft: ({})
++    property var pendingTheme: null
++    property var savedPersonalTheme: null
++
++    onEditingContextChanged: draft = ({})
++
++    function paletteForMode(light) {
++        const colors = Object.assign({}, StockThemes.getThemeByName("blue", light));
++        const palette = light === Theme.isLightMode ? Theme.currentThemeData : Theme.wallpaperThemeData(light);
++        for (const key in palette) {
++            if (palette[key] !== undefined && palette[key] !== null)
++                colors[key] = palette[key];
++        }
++        return colors;
++    }
++
++    function baseColor(key) {
++        return Qt.color(paletteForMode(Theme.isLightMode)[key]);
++    }
++
++    function draftColor(key) {
++        return Qt.color(draft[key] ?? baseColor(key).toString());
++    }
++
++    function pickColor(key, label, value) {
++        const picker = PopoutService.colorPickerModal;
++        const context = editingContext;
++        picker.selectedColor = value;
++        picker.pickerTitle = label;
++        picker.onColorSelectedCallback = color => {
++            if (root.editingContext !== context)
++                return;
++            const value = Qt.rgba(color.r, color.g, color.b, 1).toString();
++            const next = Object.assign({}, root.draft);
++            if (value === root.baseColor(key).toString())
++                delete next[key];
++            else
++                next[key] = value;
++            root.draft = next;
++        };
++        picker.show(true);
++    }
++
++    function applyColors() {
++        if (!hasChanges || pendingTheme)
++            return;
++        const light = Object.assign(paletteForMode(true), {
++            name: "My Palette · Light"
++        });
++        const dark = Object.assign(paletteForMode(false), {
++            name: "My Palette · Dark"
++        });
++        if (colorMode === "light" && savedPersonalTheme?.dark)
++            Object.assign(dark, savedPersonalTheme.dark);
++        else if (colorMode === "dark" && savedPersonalTheme?.light)
++            Object.assign(light, savedPersonalTheme.light);
++        const palette = colorMode === "light" ? light : dark;
++        Object.assign(palette, draft);
++        if (draft.primary) {
++            palette.surfaceTint = palette.primary;
++            palette.primaryText = Contrast.readableOn(Qt.color(palette.primary), [Qt.color(palette.primaryText), Qt.color("#ffffff"), Qt.color("#000000")]).toString();
++            delete palette.softPrimaryContainer;
++        }
++        pendingTheme = {
++            name: "My Palette",
++            light,
++            dark
++        };
++        themeWriter.setText(JSON.stringify(pendingTheme, null, 2) + "\n");
++    }
++
++    FileView {
++        id: themeWriter
++        path: root.themeFile
++        printErrors: false
++        blockWrites: true
++        atomicWrites: true
++
++        onLoaded: {
++            try {
++                root.savedPersonalTheme = JSON.parse(themeWriter.text());
++            } catch (error) {
++                root.savedPersonalTheme = null;
++            }
++        }
++
++        onSaved: {
++            const savedTheme = root.pendingTheme;
++            if (!savedTheme)
++                return;
++            root.pendingTheme = null;
++            root.draft = ({});
++            root.savedPersonalTheme = savedTheme;
++            SettingsData.setPluginSetting("localCustomThemeEditor", "customThemeFile", root.themeFile);
++            if (SettingsData.customThemeFile === root.themeFile && Theme.currentThemeCategory === "custom") {
++                Theme.loadCustomTheme(savedTheme);
++            } else {
++                SettingsData.set("customThemeFile", root.themeFile);
++                Theme.switchThemeCategory("custom", Theme.custom);
++            }
++            ToastService.showInfo("Custom palette applied.");
++        }
++
++        onSaveFailed: {
++            root.pendingTheme = null;
++            ToastService.showError("Could not save the custom palette.");
++        }
++    }
++
++    Repeater {
++        model: root.colorFields
++
++        delegate: SettingsRow {
++            id: colorRow
++            required property var modelData
++            readonly property color currentColor: root.draftColor(modelData.key)
++
++            title: modelData.label
++            clickable: true
++            showChevron: true
++            onClicked: root.pickColor(modelData.key, title, currentColor)
++
++            StyledText {
++                text: colorRow.currentColor.toString().toUpperCase()
++                color: Theme.surfaceVariantText
++                font.pixelSize: Theme.fontSizeSmall
++            }
++
++            DColorSwatch {
++                width: Theme.iconSize
++                height: Theme.iconSize
++                swatchColor: colorRow.currentColor
++            }
++        }
++    }
++
++    SettingsRow {
++        visible: root.lowTextContrast
++        title: "The text color is hard to read on one of the selected backgrounds."
++        iconName: "contrast"
++    }
++
++    SettingsRow {
++        title: Theme.isLightMode ? "Light mode" : "Dark mode"
++
++        DButton {
++            text: "Discard changes"
++            variant: "text"
++            visible: root.hasChanges
++            enabled: !root.pendingTheme
++            onClicked: root.draft = ({})
++        }
++
++        DButton {
++            text: "Apply"
++            enabled: root.hasChanges && !root.pendingTheme
++            onClicked: root.applyColors()
++        }
++    }
++}
+--- /dev/null
++++ b/Modules/Settings/DialogTextColor.qml
+@@ -0,0 +1,24 @@
++import QtQuick
++import qs.Common
++import Quickshell.Io
++import qs.Modules.Settings.Widgets
++
++SettingsButtonGroupRow {
++    property var pluginService
++    width: parent?.width ?? implicitWidth
++    text: I18n.tr("Title bar text")
++    description: I18n.tr("Applies to GTK 3 save dialogs. Reopen the app to see the new color.")
++    iconName: "palette"
++    model: [I18n.tr("Choose color…"), I18n.tr("Use theme color")]
++    values: ["choose", "reset"]
++    value: ""
++    enabled: !editor.running
++    onValueSelected: mode => {
++        editor.command = ["python3", decodeURIComponent(Qt.resolvedUrl("color.py").toString().replace(/^file:\/\//, "")), mode, I18n.tr("Title bar text color")]
++        editor.running = true
++    }
++    Process {
++        id: editor
++        environment: ({ LANGUAGE: SessionData.locale || Qt.locale().name })
++    }
++}
+--- a/Modules/Settings/DisplayWidgetsTab.qml
++++ b/Modules/Settings/DisplayWidgetsTab.qml
+@@ -15,13 +15,15 @@
+         return bars.map(bar => {
+             return {
+                 "id": "bar:" + bar.id,
+-                "name": bar.name || "Bar",
++                "name": SettingsData.isDotBarConfig(bar)
++                    ? I18n.tr("Dot", "bar layout: free-floating dot that opens island activities")
++                    : (bar.name || "Bar"),
+                 "barId": bar.id
+             };
+         });
+     }
+ 
+-    property var variantComponents: getVariantComponentsList()
++    readonly property var variantComponents: getVariantComponentsList()
+ 
+     function getVariantComponentsList() {
+         return [...getBarComponentsFromSettings(),
+@@ -46,13 +48,6 @@
+                 "name": I18n.tr("Notepad")
+             }
+         ];
+-    }
+-
+-    Connections {
+-        target: SettingsData
+-        function onBarConfigsChanged() {
+-            variantComponents = getVariantComponentsList();
+-        }
+     }
+ 
+     function getScreenPreferences(componentId) {
+--- /dev/null
++++ b/Modules/Settings/FanModeTab.qml
+@@ -0,0 +1,14 @@
++import QtQuick
++import qs.Common
++import qs.Modules.Settings.Widgets
++
++Item {
++    SettingsPage {
++        SettingsCard {
++            tab: "fan_mode"
++            title: I18n.tr("Fan mode")
++            iconName: "mode_fan"
++            FanProfileRow {}
++        }
++    }
++}
+--- /dev/null
++++ b/Modules/Settings/FanProfileRow.qml
+@@ -0,0 +1,34 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import qs.Common
++import Quickshell.Services.UPower
++import qs.Modules.Settings.Widgets
++import qs.Services
++
++SettingsButtonGroupRow {
++    id: root
++
++    property var pluginService
++
++    readonly property var profiles: [
++        {label: I18n.tr("Quiet"), value: PowerProfile.PowerSaver},
++        {label: I18n.tr("Balanced"), value: PowerProfile.Balanced},
++        {label: I18n.tr("Performance"), value: PowerProfile.Performance}
++    ].filter(option => PowerProfileWatcher.availableProfiles.includes(option.value))
++
++    width: parent?.width ?? implicitWidth
++    text: I18n.tr("Fan profile")
++    description: enabled ? I18n.tr("Adjust cooling and power consumption.")
++                         : I18n.tr("The power profiles service is unavailable.")
++    iconName: "mode_fan"
++    enabled: PowerProfileWatcher.available
++    model: profiles.map(option => option.label)
++    values: profiles.map(option => option.value)
++    value: PowerProfiles.profile
++
++    onValueSelected: profile => {
++        if (profile !== PowerProfiles.profile && !PowerProfileWatcher.applyProfile(profile))
++            ToastService.showError(I18n.tr("Fan mode"), I18n.tr("Could not apply the selected profile."))
++    }
++}
+--- a/Modules/Settings/KeybindRow.qml
++++ b/Modules/Settings/KeybindRow.qml
+@@ -29,7 +29,7 @@
+     signal editRequested(int keyIndex)
+     signal removeRequested(string key)
+ 
+-    title: bindData.desc || bindData.action || I18n.tr("No action")
++    title: KeybindsService.descriptionLabel(bindData.desc) || bindData.action || I18n.tr("No action")
+     singleLineTitle: true
+     subtitle: [bindData.category || "", releaseText, statusText].filter(part => part !== "").join(" · ")
+     subtitleColor: hasConfigConflict ? Theme.primary : Theme.surfaceVariantText
+--- a/Modules/Settings/KeybindsTab.qml
++++ b/Modules/Settings/KeybindsTab.qml
+@@ -211,7 +211,7 @@
+         const combo = KeyUtils.normalizeKeyCombo(query, KeybindsService.modKey, KeybindsService.modSymbol);
+         if (group.keys.some(entry => KeyUtils.normalizeKeyCombo(entry.key, KeybindsService.modKey, KeybindsService.modSymbol).includes(combo)))
+             return true;
+-        return group.desc.toLowerCase().includes(query) || group.action.toLowerCase().includes(query);
++        return KeybindsService.descriptionLabel(group.desc).toLowerCase().includes(query) || group.action.toLowerCase().includes(query);
+     }
+ 
+     function _matchesCategory(group) {
+--- /dev/null
++++ b/Modules/Settings/ShellTextColors.qml
+@@ -0,0 +1,59 @@
++import QtQuick
++import qs.Services
++import qs.Common
++import qs.Modules.Settings.Widgets
++
++Column {
++    id: root
++    property var pluginService
++    width: parent?.width ?? implicitWidth
++    spacing: Theme.spacingM
++    QtObject {
++    id: colorStore
++    property int revision: 0
++    function get(key, fallback) {
++        const generation = revision
++        const light = Theme.isLightMode
++        const modeKey = (light ? "light_" : "dark_") + key
++        const previous = light ? PluginService.loadPluginData("shellTextColors", key, fallback) : fallback
++        return PluginService.loadPluginData("shellTextColors", modeKey, previous)
++    }
++    function set(key, value) {
++        PluginService.savePluginData("shellTextColors", (Theme.isLightMode ? "light_" : "dark_") + key, value)
++    }
++    property Connections changes: Connections {
++        target: PluginService
++        function onPluginDataChanged(pluginId) {
++            if (pluginId === "shellTextColors") colorStore.revision++
++        }
++    }
++}
++
++    Text {
++        width: parent.width
++        wrapMode: Text.WordWrap
++        color: Theme.surfaceText
++        font.pixelSize: Theme.fontSizeMedium
++        text: Theme.isLightMode ? I18n.tr("Editing text colors for light mode.") : I18n.tr("Editing text colors for dark mode.")
++    }
++
++    Repeater {
++        model: [
++            { key: "surfaceVariantText", label: I18n.tr("Secondary text and notification status") },
++            { key: "surfaceText", label: I18n.tr("Main text in panels and lists") },
++            { key: "primaryText", label: I18n.tr("Text on primary buttons") }
++        ]
++        delegate: SettingsColorPicker {
++            required property var modelData
++            width: root.width
++            title: modelData.label
++            pickerTitle: title
++            showDefault: true
++            defaultColor: Theme.currentThemeData[modelData.key]
++            colorMode: colorStore.get(modelData.key, "default")
++            customColor: colorStore.get(modelData.key + "Color", "#ffffff")
++            onColorModeSelected: mode => colorStore.set(modelData.key, mode)
++            onCustomColorSelected: color => colorStore.set(modelData.key + "Color", color.toString())
++        }
++    }
++}
+--- a/Modules/Settings/ThemeColorsTab.qml
++++ b/Modules/Settings/ThemeColorsTab.qml
+@@ -18,7 +18,7 @@
+     property var cachedSourceModes: Theme.availableSourceModes.map(option => option.label)
+     readonly property string matugenPreviewKey: MatugenPreviewService.key
+     readonly property bool matugenAvailable: Theme.matugenAvailable
+-    readonly property bool dynamicTheme: Theme.currentTheme === Theme.dynamic && Theme.currentThemeCategory !== "registry"
++    readonly property bool dynamicTheme: !customPage && Theme.currentTheme === Theme.dynamic && Theme.currentThemeCategory !== "registry"
+     readonly property var currentPalette: ThemePalette.pick({
+         "primary": Theme.primary,
+         "secondary": Theme.secondary,
+@@ -32,6 +32,9 @@
+     onMatugenAvailableChanged: MatugenPreviewService.refresh()
+     readonly property var log: Log.scoped("ThemeColorsTab")
+     property var installedRegistryThemes: []
++    property bool customSetupOpen: false
++    property string pendingCustomFile: ""
++    readonly property bool customPage: customSetupOpen || (Theme.currentThemeCategory === "custom" && Theme.currentThemeName === Theme.custom)
+     readonly property var activeRegistryTheme: {
+         const file = SettingsData.customThemeFile;
+         if (Theme.currentThemeCategory !== "registry" || Theme.currentTheme !== Theme.custom || !file)
+@@ -42,12 +45,65 @@
+     function registryThemeDir(theme) {
+         return Quickshell.env("HOME") + "/.config/dms/themes/" + (theme.sourceDir || theme.id);
+     }
++
++    function rememberGenericTheme() {
++        const name = Theme.currentThemeName;
++        if (Theme.currentThemeCategory === "generic" && Theme.availableThemeNames.includes(name) &&
++                SettingsData.getPluginSetting("localCustomThemeEditor", "genericPreset", "") !== name)
++            SettingsData.setPluginSetting("localCustomThemeEditor", "genericPreset", name);
++    }
++
++    function selectGeneric() {
++        closeCustomSetup();
++        const saved = SettingsData.getPluginSetting("localCustomThemeEditor", "genericPreset", "blue");
++        const name = Theme.availableThemeNames.includes(saved) ? saved : "blue";
++        Theme.switchThemeCategory("generic", name);
++    }
++
++    function closeCustomSetup() {
++        customSetupOpen = false;
++        pendingCustomFile = "";
++    }
++
++    function selectCustom() {
++        customSetupOpen = true;
++        const previousFile = Theme.currentThemeCategory === "registry" ? "" : SettingsData.customThemeFile;
++        const path = SettingsData.getPluginSetting("localCustomThemeEditor", "customThemeFile", "") || previousFile;
++        if (path)
++            validateCustomFile(path);
++    }
++
++    function validateCustomFile(path) {
++        pendingCustomFile = Paths.expandTilde(Paths.strip(path));
++        if (Paths.strip(customThemeCandidate.path) === pendingCustomFile)
++            customThemeCandidate.reload();
++        else
++            customThemeCandidate.path = pendingCustomFile;
++    }
++
+     Component.onCompleted: {
++        rememberGenericTheme();
++        if (Theme.currentThemeCategory !== "registry" && SettingsData.customThemeFile &&
++                !SettingsData.getPluginSetting("localCustomThemeEditor", "customThemeFile", ""))
++            SettingsData.setPluginSetting("localCustomThemeEditor", "customThemeFile", SettingsData.customThemeFile);
+         if (DMSService.dmsAvailable)
+             DMSService.listInstalledThemes();
+         if (PopoutService.pendingThemeInstall)
+             Qt.callLater(() => showThemeBrowser());
+         MatugenPreviewService.refresh();
++    }
++
++    Connections {
++        target: Theme
++        function onCurrentThemeNameChanged() {
++            themeColorsTab.rememberGenericTheme();
++            if (Theme.currentThemeName === Theme.custom && Theme.currentThemeCategory === "custom")
++                themeColorsTab.closeCustomSetup();
++        }
++        function onCurrentThemeCategoryChanged() {
++            if (Theme.currentThemeName === Theme.custom && Theme.currentThemeCategory === "custom")
++                themeColorsTab.closeCustomSetup();
++        }
+     }
+ 
+     Connections {
+@@ -100,7 +156,9 @@
+                             if (Theme.currentThemeCategory === "registry")
+                                 return I18n.tr("Color theme from DMS registry", "registry theme description");
+                             if (Theme.currentTheme === Theme.custom)
+-                                return I18n.tr("Custom theme loaded from JSON file", "custom theme description");
++                                return Theme.customThemeRawData && SettingsData.customThemeFile
++                                    ? I18n.tr("Custom theme loaded from JSON file", "custom theme description")
++                                    : "Could not apply the custom palette.";
+                             return I18n.tr("Material Design inspired color themes", "generic theme description");
+                         }
+                         font.pixelSize: Theme.fontSizeSmall
+@@ -135,12 +193,12 @@
+                             property bool isRegistryTheme: Theme.currentThemeCategory === "registry"
+                             property int pendingIndex: -1
+                             property int computedIndex: {
++                                if (themeColorsTab.customPage)
++                                    return 2;
+                                 if (isRegistryTheme)
+                                     return 3;
+                                 if (Theme.currentTheme === Theme.dynamic)
+                                     return 1;
+-                                if (Theme.currentThemeName === "custom")
+-                                    return 2;
+                                 return 0;
+                             }
+ 
+@@ -159,9 +217,10 @@
+                                 pendingIndex = -1;
+                                 switch (idx) {
+                                 case 0:
+-                                    Theme.switchThemeCategory("generic", "blue");
++                                    themeColorsTab.selectGeneric();
+                                     break;
+                                 case 1:
++                                    themeColorsTab.closeCustomSetup();
+                                     if (ToastService.wallpaperErrorStatus === "matugen_missing" || ToastService.wallpaperErrorStatus === "error") {
+                                         if (ToastService.wallpaperErrorStatus === "matugen_missing")
+                                             ToastService.showError(I18n.tr("%1 not found", "missing program, %1 is a program name").arg("matugen"), I18n.tr("Install the %1 package for dynamic theming", "matugen installation hint, %1 is the package name").arg("matugen"));
+@@ -172,9 +231,10 @@
+                                     Theme.switchThemeCategory("dynamic", Theme.dynamic);
+                                     break;
+                                 case 2:
+-                                    Theme.switchThemeCategory("custom", "custom");
++                                    themeColorsTab.selectCustom();
+                                     break;
+                                 case 3:
++                                    themeColorsTab.closeCustomSetup();
+                                     Theme.switchThemeCategory("registry", "");
+                                     break;
+                                 }
+@@ -183,7 +243,7 @@
+                     }
+ 
+                     SettingsSwatchGrid {
+-                        readonly property bool genericTheme: Theme.currentThemeCategory === "generic" && Theme.currentTheme !== Theme.dynamic && Theme.currentThemeName !== "custom"
++                        readonly property bool genericTheme: !themeColorsTab.customPage && Theme.currentThemeCategory === "generic" && Theme.currentTheme !== Theme.dynamic && Theme.currentThemeName !== "custom"
+ 
+                         width: parent.width
+                         visible: genericTheme
+@@ -451,7 +511,7 @@
+             }
+ 
+             SettingsRow {
+-                visible: Theme.currentThemeName === "custom" && Theme.currentThemeCategory !== "registry"
++                visible: themeColorsTab.customPage
+                 body: Column {
+                     width: parent.width
+                     spacing: Theme.spacingM
+@@ -475,7 +535,7 @@
+                             width: Theme.minimumTouchTargetSize
+                             height: Theme.minimumTouchTargetSize
+                             anchors.verticalCenter: parent.verticalCenter
+-                            visible: !!SettingsData.customThemeFile
++                            visible: Theme.currentThemeCategory === "custom" && !!SettingsData.customThemeFile
+                             primaryColor: themeColorsTab.currentPalette.primary
+                             secondaryColor: themeColorsTab.currentPalette.secondary
+                             tertiaryColor: themeColorsTab.currentPalette.tertiary
+@@ -487,7 +547,7 @@
+                             anchors.verticalCenter: parent.verticalCenter
+ 
+                             StyledText {
+-                                text: SettingsData.customThemeFile ? SettingsData.customThemeFile.split('/').pop() : I18n.tr("No custom theme file", "no custom theme file status")
++                                text: customSwatch.visible ? SettingsData.customThemeFile.split('/').pop() : "No custom palette applied"
+                                 font.pixelSize: Theme.fontSizeLarge
+                                 color: Theme.surfaceText
+                                 elide: Text.ElideMiddle
+@@ -496,7 +556,7 @@
+                             }
+ 
+                             StyledText {
+-                                text: SettingsData.customThemeFile || I18n.tr("Click to select a custom theme JSON file", "custom theme file hint")
++                                text: customSwatch.visible ? SettingsData.customThemeFile : "Select a JSON file or edit the colors below."
+                                 font.pixelSize: Theme.fontSizeSmall
+                                 color: Theme.surfaceVariantText
+                                 elide: Text.ElideMiddle
+@@ -509,7 +569,7 @@
+             }
+ 
+             SettingsRow {
+-                visible: Theme.currentThemeCategory === "registry"
++                visible: !themeColorsTab.customPage && Theme.currentThemeCategory === "registry"
+                 body: Column {
+                     width: parent.width
+                     spacing: Theme.spacingM
+@@ -580,7 +640,7 @@
+             }
+ 
+             SettingsRow {
+-                visible: variantSelector.hasVariants
++                visible: variantSelector.hasVariants && (!themeColorsTab.customSetupOpen || Theme.currentThemeCategory === "custom")
+                 body: Column {
+                     id: variantSelector
+                     width: parent.width
+@@ -780,6 +840,10 @@
+             }
+         }
+ 
++        CustomThemeEditor {
++            visible: themeColorsTab.customPage
++        }
++
+         SettingsCard {
+             tab: "theme"
+             tags: ["matugen", "startup", "theming"]
+@@ -800,16 +864,44 @@
+         }
+     }
+ 
++    FileView {
++        id: customThemeCandidate
++        printErrors: false
++
++        onLoaded: {
++            const path = Paths.strip(customThemeCandidate.path);
++            if (path !== themeColorsTab.pendingCustomFile || !path)
++                return;
++            themeColorsTab.pendingCustomFile = "";
++            try {
++                const data = JSON.parse(customThemeCandidate.text());
++                const palette = Theme.resolveCustomTheme(data, Theme.isLightMode ? "light" : "dark");
++                if (!data || typeof data !== "object" || !palette.primary || !palette.surface || !palette.surfaceText)
++                    throw new Error("missing accent, background, or text color");
++                SettingsData.setPluginSetting("localCustomThemeEditor", "customThemeFile", path);
++                SettingsData.set("customThemeFile", path);
++                Theme.switchThemeCategory("custom", Theme.custom);
++            } catch (error) {
++                ToastService.showError("Could not open the custom palette: " + error.message);
++            }
++        }
++
++        onLoadFailed: {
++            const path = Paths.strip(customThemeCandidate.path);
++            if (path !== themeColorsTab.pendingCustomFile || !path)
++                return;
++            themeColorsTab.pendingCustomFile = "";
++            ToastService.showError("Could not read the custom palette file.");
++        }
++    }
++
+     FileBrowserModal {
+         id: fileBrowserModal
+         browserTitle: I18n.tr("Select Custom Theme", "custom theme file browser title")
+         bucket: "theme"
+         filters: ["*.json"]
+         showHiddenFiles: true
+-        onAccepted: paths => {
+-            SettingsData.set("customThemeFile", paths[0]);
+-            Theme.switchTheme("custom");
+-        }
++        onAccepted: paths => themeColorsTab.validateCustomFile(paths[0])
+     }
+ 
+     LazyLoader {
+--- a/Modules/Settings/TypographyMotionTab.qml
++++ b/Modules/Settings/TypographyMotionTab.qml
+@@ -115,6 +115,20 @@
+                 currentFont: SettingsData.displayFontFamily
+                 onFontSelected: family => SettingsData.set("displayFontFamily", family || Theme.defaultDisplayFontFamily)
+             }
++        }
++
++        SettingsCard {
++            tab: "typography"
++            title: I18n.tr("Interface text colors")
++            iconName: "palette"
++            ShellTextColors {}
++        }
++
++        SettingsCard {
++            tab: "typography"
++            title: I18n.tr("File dialog text color")
++            iconName: "palette"
++            DialogTextColor {}
+         }
+ 
+         SettingsCard {
+--- a/Modules/Settings/WidgetsTab.qml
++++ b/Modules/Settings/WidgetsTab.qml
+@@ -596,7 +596,11 @@
+                     id: barSelectorGroup
+                     arrowKeysSelect: false
+                     width: parent.width
+-                    model: SettingsData.barConfigs.map(cfg => cfg.name || ("Bar " + (SettingsData.barConfigs.indexOf(cfg) + 1)))
++                    model: SettingsData.barConfigs.map((config, index) => {
++                        if (SettingsData.isDotBarConfig(config))
++                            return I18n.tr("Dot", "bar layout: free-floating dot that opens island activities");
++                        return config.name || ("Bar " + (index + 1));
++                    })
+                     currentIndex: {
+                         const idx = SettingsData.barConfigs.findIndex(cfg => cfg.id === selectedBarId);
+                         return idx >= 0 ? idx : 0;
+--- /dev/null
++++ b/Modules/Settings/color.py
+@@ -0,0 +1,43 @@
++import os
++import re
++import sys
++import tempfile
++from pathlib import Path
++
++import gi
++gi.require_version("Gtk", "3.0")
++gi.require_version("Gdk", "3.0")
++from gi.repository import Gdk, Gtk
++
++css = Path.home() / ".config/gtk-3.0/gtk.css"
++block = re.compile(r"\n/\* dialogTextColor \*/\n.*?/\* end dialogTextColor \*/\n", re.S)
++
++def choose():
++    dialog = Gtk.ColorChooserDialog(title=sys.argv[2] if len(sys.argv) > 2 else "Title bar text color")
++    current = re.search(r"@define-color theme_titlebar_foreground_breeze (#[0-9a-fA-F]{6});", css.read_text())
++    color = Gdk.RGBA()
++    if current:
++        color.parse(current[1])
++    else:
++        found, themed = dialog.get_style_context().lookup_color("theme_header_foreground_breeze")
++        if found:
++            color = themed
++    dialog.set_use_alpha(False)
++    dialog.set_rgba(color)
++    if dialog.run() != Gtk.ResponseType.OK:
++        sys.exit(0)
++    picked = dialog.get_rgba()
++    return "#" + "".join(f"{round(channel * 255):02x}" for channel in (picked.red, picked.green, picked.blue))
++
++def apply(color):
++    content = block.sub("", css.read_text())
++    if color:
++        content += (f"\n/* dialogTextColor */\n@define-color theme_titlebar_foreground_breeze {color};\n"
++                    f"@define-color theme_titlebar_foreground_backdrop_breeze {color};\n/* end dialogTextColor */\n")
++    with tempfile.NamedTemporaryFile(mode="w", dir=css.parent, delete=False) as output:
++        output.write(content)
++    os.chmod(output.name, css.stat().st_mode & 0o777)
++    os.replace(output.name, css)
++
++if __name__ == "__main__":
++    apply(choose() if sys.argv[1] == "choose" else None)
+--- a/Modules/WorkspaceOverlays/OverviewWidget.qml
++++ b/Modules/WorkspaceOverlays/OverviewWidget.qml
+@@ -73,37 +73,10 @@
+     }
+ 
+     readonly property var displayedWorkspaceIds: {
+-        if (!allWorkspaceIds || allWorkspaceIds.length === 0) {
+-            const result = [];
+-            for (let i = 1; i <= workspacesShown; i++) {
+-                result.push(i);
+-            }
+-            return result;
+-        }
+-
+-        try {
+-            const maxExisting = Math.max(...allWorkspaceIds);
+-            const totalNeeded = Math.max(workspacesShown, allWorkspaceIds.length);
+-            const result = [];
+-
+-            for (let i = 1; i <= maxExisting; i++) {
+-                result.push(i);
+-            }
+-
+-            let nextId = maxExisting + 1;
+-            while (result.length < totalNeeded) {
+-                result.push(nextId);
+-                nextId++;
+-            }
+-
+-            return result;
+-        } catch (e) {
+-            const result = [];
+-            for (let i = 1; i <= workspacesShown; i++) {
+-                result.push(i);
+-            }
+-            return result;
+-        }
++        const ids = new Set(allWorkspaceIds);
++        for (let id = 1; id <= workspacesShown; id++)
++            ids.add(id);
++        return Array.from(ids).sort((a, b) => a - b);
+     }
+ 
+     readonly property int minWorkspaceId: displayedWorkspaceIds.length > 0 ? displayedWorkspaceIds[0] : 1
+@@ -222,10 +195,27 @@
+                 const logical = monitorLogicalSize(monitorIpcForWorkspace(id));
+                 return {
+                     "id": id,
+-                    "width": logical.width * scale,
+-                    "height": logical.height * scale
++                    "width": logical.width,
++                    "height": logical.height
+                 };
+             }));
++        }
++
++        const previewWidth = row => row.reduce((width, cell) => width + cell.width, 0);
++        const previewHeight = row => row.reduce((height, cell) => Math.max(height, cell.height), 0);
++        // Leave room for the panel padding and the overlay's 100 px top offset.
++        const availableWidth = (panelWindow.screen?.width ?? monitorPhysicalWidth) - 2 * (Theme.spacingL + 12);
++        const availableHeight = (panelWindow.screen?.height ?? monitorPhysicalHeight) - 100 - 2 * (Theme.spacingL + 12);
++        const horizontalScale = Math.min(...rows.map(row =>
++            (availableWidth - workspaceSpacing * (row.length - 1)) / previewWidth(row)));
++        const verticalScale = (availableHeight - workspaceSpacing * (rows.length - 1)) /
++            rows.reduce((height, row) => height + previewHeight(row), 0);
++        const previewScale = Math.max(0.01, Math.min(root.scale, horizontalScale, verticalScale));
++        for (const row of rows) {
++            for (const cell of row) {
++                cell.width *= previewScale;
++                cell.height *= previewScale;
++            }
+         }
+ 
+         const rowWidth = row => row.reduce((acc, cell) => acc + cell.width, 0) + workspaceSpacing * (row.length - 1);
+@@ -275,14 +265,14 @@
+ 
+     Rectangle {
+         id: overviewBackground
+-        property real padding: 10
++        property real padding: 12
+         anchors.fill: parent
+         anchors.margins: Theme.spacingL
+ 
+         implicitWidth: workspaceGrid.implicitWidth + padding * 2
+         implicitHeight: workspaceGrid.implicitHeight + padding * 2
+         radius: Theme.cornerRadius
+-        color: Theme.hostSurface
++        color: Theme.surfaceContainer
+ 
+         ElevationShadow {
+             anchors.fill: parent
+@@ -290,7 +280,7 @@
+             level: Theme.elevationLevel2
+             fallbackOffset: 4
+             targetRadius: Theme.cornerRadius
+-            targetColor: Theme.hostSurface
++            targetColor: overviewBackground.color
+             shadowOpacity: Theme.elevationLevel2 && Theme.elevationLevel2.alpha !== undefined ? Theme.elevationLevel2.alpha : 0.25
+             shadowEnabled: Theme.elevationEnabled
+         }
+@@ -316,11 +306,11 @@
+                     property bool isActive: workspaceObj?.active ?? false
+                     property bool isOnThisMonitor: (workspaceObj && root.monitor) ? (workspaceObj.monitor?.name === root.monitor.name) : true
+                     property bool hasWindows: (workspaceValue > 0) ? root.workspaceHasWindows(workspaceValue) : false
+-                    property color defaultWorkspaceColor: workspaceExists ? Theme.cardSurface : Theme.withAlpha(Theme.cardSurface, 0.3)
++                    property color defaultWorkspaceColor: Theme.surfaceContainerHigh
+                     property color hoveredWorkspaceColor: Theme.hoverTint(defaultWorkspaceColor)
+                     property color hoveredBorderColor: Theme.surfaceVariant
+                     property bool hoveredWhileDragging: false
+-                    property bool shouldShowActiveIndicator: isActive && isOnThisMonitor && hasWindows
++                    property bool shouldShowActiveIndicator: isActive && isOnThisMonitor
+ 
+                     visible: workspaceValue !== -1
+ 
+@@ -331,14 +321,14 @@
+                     color: hoveredWhileDragging ? hoveredWorkspaceColor : defaultWorkspaceColor
+                     radius: Theme.cornerRadius
+                     border.width: root.workspaceBorderWidth
+-                    border.color: hoveredWhileDragging ? hoveredBorderColor : (shouldShowActiveIndicator ? root.activeBorderColor : Theme.withAlpha(root.activeBorderColor, 0))
++                    border.color: hoveredWhileDragging ? hoveredBorderColor : (shouldShowActiveIndicator ? root.activeBorderColor : Theme.withAlpha(Theme.outline, 0.16))
+ 
+                     StyledText {
+                         anchors.centerIn: parent
+                         text: workspace.workspaceValue
+-                        font.pixelSize: Theme.fontSizeXLarge * 6
++                        font.pixelSize: Math.min(Theme.fontSizeXLarge * 1.8, workspace.height * 0.35)
+                         font.weight: Theme.fontWeightMedium
+-                        color: Theme.withAlpha(Theme.surfaceText, workspace.workspaceExists ? 0.2 : 0.1)
++                        color: Theme.currentThemeData.surfaceVariantText
+                         horizontalAlignment: Text.AlignHCenter
+                         verticalAlignment: Text.AlignVCenter
+                     }
+--- a/Services/AudioService.qml
++++ b/Services/AudioService.qml
+@@ -150,7 +150,7 @@
+         return SessionData.deviceMaxVolumes[name] ?? 100;
+     }
+ 
+-    readonly property int sinkVolumePercent: Math.min(sinkMaxVolume, Math.round((sink?.audio?.volume ?? 0) * 100))
++    readonly property int sinkVolumePercent: Math.min(sinkMaxVolume, outputPercent(sink?.audio?.volume ?? 0))
+     readonly property int sourceVolumePercent: Math.round((source?.audio?.volume ?? 0) * 100)
+     readonly property int wheelVolumeStep: SettingsData.audioWheelScrollAmount
+ 
+@@ -178,9 +178,9 @@
+             if (!root.sink?.audio)
+                 return;
+             const maxVol = root.sinkMaxVolume;
+-            const currentPercent = Math.round(root.sink.audio.volume * 100);
++            const currentPercent = root.outputPercent(root.sink.audio.volume);
+             if (currentPercent > maxVol)
+-                root.sink.audio.volume = maxVol / 100;
++                root.sink.audio.volume = outputLevel(maxVol / 100);
+         }
+     }
+ 
+@@ -1697,6 +1697,15 @@
+         onTriggered: root.flushFreeBsdVolumeWrites()
+     }
+ 
++    // Lift quiet output levels. Values above unity keep the configured boost scale.
++    function outputLevel(ratio) {
++        return ratio > 0 && ratio < 1 ? Math.pow(ratio, 0.6) : ratio;
++    }
++
++    function outputPercent(level) {
++        return Math.round(100 * (level > 0 && level < 1 ? Math.pow(level, 1 / 0.6) : level));
++    }
++
+     function setVolume(percentage) {
+         if (!root.sink?.audio)
+             return "No audio sink available";
+@@ -1706,7 +1715,7 @@
+         const maxVol = root.sinkMaxVolume;
+         const clampedVolume = Math.max(0, Math.min(maxVol, percentage));
+         root.sinkVolumeWrites = [];
+-        root.sink.audio.volume = clampedVolume / 100;
++        root.sink.audio.volume = outputLevel(clampedVolume / 100);
+         return `Volume set to ${clampedVolume}%`;
+     }
+ 
+@@ -1727,7 +1736,7 @@
+         function onVolumeChanged() {
+             if (root.writingSinkVolume || root.sinkVolumeWrites.length === 0)
+                 return;
+-            const idx = root.sinkVolumeWrites.indexOf(Math.round(root.sink.audio.volume * 100));
++            const idx = root.sinkVolumeWrites.indexOf(root.outputPercent(root.sink.audio.volume));
+             root.sinkVolumeWrites = idx < 0 ? [] : root.sinkVolumeWrites.slice(idx + 1);
+         }
+     }
+@@ -1737,7 +1746,7 @@
+         const maxVol = root.sinkMaxVolume;
+         const stepValue = outputVolumeStep(step);
+         const pending = root.sinkVolumeWrites;
+-        const currentVolume = pending.length > 0 ? pending[pending.length - 1] : Math.round(audio.volume * 100);
++        const currentVolume = pending.length > 0 ? pending[pending.length - 1] : outputPercent(audio.volume);
+         const newVolume = Math.max(0, Math.min(maxVol, currentVolume + direction * stepValue));
+ 
+         if (audio.muted)
+@@ -1747,7 +1756,7 @@
+             return newVolume;
+ 
+         root.writingSinkVolume = true;
+-        audio.volume = newVolume / 100;
++        audio.volume = outputLevel(newVolume / 100);
+         root.writingSinkVolume = false;
+         root.sinkVolumeWrites = pending.concat([newVolume]).slice(-8);
+         return newVolume;
+@@ -1961,7 +1970,7 @@
+             let result = "Audio Status:\n";
+ 
+             if (root.sink?.audio) {
+-                const volume = Math.round(root.sink.audio.volume * 100);
++                const volume = root.outputPercent(root.sink.audio.volume);
+                 const muteStatus = root.sink.audio.muted ? " (muted)" : "";
+                 const maxVol = root.sinkMaxVolume;
+                 result += `Output: ${volume}%${muteStatus} (max: ${maxVol}%)\n`;
+--- a/Services/KeybindsService.qml
++++ b/Services/KeybindsService.qml
+@@ -693,6 +693,17 @@
+         bindRemoved(key);
+     }
+ 
++    function descriptionLabel(description) {
++        switch (description) {
++        case "Capture and record the screen":
++            return I18n.tr("Screen capture and recording");
++        case "Show the desktop":
++            return I18n.tr("Show desktop");
++        default:
++            return description || "";
++        }
++    }
++
+     function getActionLabel(action) {
+         return Actions.getActionLabel(action, currentProvider);
+     }
+--- a/Widgets/MediaArtBackdrop.qml
++++ b/Widgets/MediaArtBackdrop.qml
+@@ -12,13 +12,17 @@
+     property real radius: Theme.cornerRadius
+     property real artOpacity: 0.7
+     property real surfaceTint: 0.3
++    property bool blurEnabled: true
+     property real stableHeight: 0
+     property string artUrl: TrackArtService.resolvedArtUrl
+ 
+     readonly property bool pinned: root.stableHeight > 0
+     readonly property real anchorHeight: root.pinned ? root.stableHeight : root.height
+     readonly property real blurExtent: Math.max(root.width, root.anchorHeight) * 1.1
+-    readonly property int blurDecodeSize: Math.min(384, Math.max(128, Math.ceil(root.blurExtent / 128) * 128))
++    readonly property real renderScale: Window.window?.devicePixelRatio ?? Screen.devicePixelRatio
++    readonly property int decodeSize: root.blurEnabled
++        ? Math.min(384, Math.max(128, Math.ceil(root.blurExtent / 128) * 128))
++        : Math.max(1, Math.ceil(root.blurExtent * root.renderScale))
+ 
+     signal artReady
+ 
+@@ -139,7 +143,7 @@
+             width: root.blurExtent
+             height: width
+             fillMode: Image.PreserveAspectCrop
+-            sourceSize: Qt.size(root.blurDecodeSize, root.blurDecodeSize)
++            sourceSize: Qt.size(root.decodeSize, root.decodeSize)
+             asynchronous: true
+             cache: true
+             visible: false
+@@ -155,7 +159,7 @@
+             width: layerImg.width
+             height: layerImg.height
+             source: layerImg
+-            blurEnabled: root.onScreen
++            blurEnabled: root.blurEnabled && root.onScreen
+             blurMax: 64
+             blur: 0.8
+             saturation: -0.2
+--- /dev/null
++++ b/scripts/sync-qt-theme.py
+@@ -0,0 +1,116 @@
++import configparser
++import json
++import os
++from pathlib import Path
++import tempfile
++import sys
++
++from PySide6.QtGui import QColor, QPalette
++
++theme = json.loads(sys.argv[1])
++config = Path.home() / ".config"
++
++def save(path, data):
++    path.parent.mkdir(parents=True, exist_ok=True)
++    previous = path.read_text() if path.exists() else ""
++    if previous == data:
++        return
++    backup = path.with_name(path.name + ".before-dms-sync")
++    if path.exists() and not backup.exists():
++        backup.write_text(previous)
++    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
++        output.write(data)
++    os.replace(output.name, path)
++
++def read_ini(path):
++    result = configparser.ConfigParser(interpolation=None)
++    result.optionxform = str
++    result.read(path)
++    return result
++
++def save_ini(path, data):
++    import io
++    output = io.StringIO()
++    data.write(output, space_around_delimiters=False)
++    save(path, output.getvalue())
++
++def color(key):
++    return QColor(theme[key])
++
++palette = QPalette()
++roles = {
++    "WindowText": "surfaceText", "Text": "surfaceText", "ButtonText": "surfaceText",
++    "Button": "surfaceContainerHigh", "Base": "surface", "Window": "surfaceContainer",
++    "AlternateBase": "surfaceContainerLow", "Highlight": "primary",
++    "HighlightedText": "primaryText", "Link": "primary", "LinkVisited": "secondary",
++    "ToolTipBase": "surfaceContainerHigh", "ToolTipText": "surfaceText",
++    "PlaceholderText": "surfaceVariantText", "Accent": "primary",
++    "Light": "surfaceContainerHighest", "Midlight": "surfaceContainerHigh",
++    "Mid": "outline", "Dark": "surfaceVariant", "Shadow": "background",
++    "BrightText": "surfaceText",
++}
++for role, key in roles.items():
++    palette.setColor(getattr(QPalette, role), color(key))
++for role in ("WindowText", "Text", "ButtonText"):
++    palette.setColor(QPalette.Disabled, getattr(QPalette, role), color("surfaceVariantText"))
++scheme = config / "qt6ct/colors/DMS.conf"
++lines = ["[ColorScheme]"]
++for group, name in [(QPalette.Active, "active"), (QPalette.Inactive, "inactive"), (QPalette.Disabled, "disabled")]:
++    colors = [palette.color(group, QPalette.ColorRole(i)).name(QColor.HexArgb) for i in range(QPalette.NColorRoles.value)]
++    lines.append(f"{name}_colors=" + ", ".join(colors))
++save(scheme, chr(10).join(lines) + chr(10))
++qtpath = config / "qt6ct/qt6ct.conf"
++qt = read_ini(qtpath)
++if not qt.has_section("Appearance"):
++    qt.add_section("Appearance")
++qt["Appearance"].update(custom_palette="true", color_scheme_path=str(scheme), icon_theme="breeze", style="Breeze")
++save_ini(qtpath, qt)
++kdepath = config / "kdeglobals"
++kde = read_ini(kdepath)
++def rgb(key):
++    c = color(key)
++    return f"{c.red()},{c.green()},{c.blue()}"
++for role, bg, fg in [("Window", "surfaceContainer", "surfaceText"), ("View", "surface", "surfaceText"), ("Button", "surfaceContainerHigh", "surfaceText"), ("Header", "surfaceContainer", "surfaceText"), ("Selection", "primary", "primaryText"), ("Tooltip", "surfaceContainerHigh", "surfaceText")]:
++    section = "Colors:" + role
++    if not kde.has_section(section):
++        kde.add_section(section)
++    kde[section].update(BackgroundNormal=rgb(bg), BackgroundAlternate=rgb("surfaceContainerLow"),
++                        ForegroundNormal=rgb(fg), ForegroundInactive=rgb("surfaceVariantText"),
++                        ForegroundLink=rgb("primary"), DecorationFocus=rgb("primary"), DecorationHover=rgb("secondary"))
++for section in ["KDE", "Icons"]:
++    if not kde.has_section(section):
++        kde.add_section(section)
++kde["KDE"]["widgetStyle"] = "Breeze"
++kde["Icons"]["Theme"] = "breeze"
++save_ini(kdepath, kde)
++
++# Dolphin's KDE color scheme manager can choose its own palette on Hyprland.
++# Provide a native scheme with a stable ID so it follows the generated DMS colors.
++data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
++dolphin_scheme = configparser.ConfigParser(interpolation=None)
++dolphin_scheme.optionxform = str
++dolphin_scheme["General"] = {"Name": "DMS Dolphin"}
++for section in kde.sections():
++    if section.startswith("Colors:") or section.startswith("ColorEffects:"):
++        dolphin_scheme[section] = dict(kde[section])
++def tinted(base_key, accent_amount):
++    base, accent = color(base_key), color("primary")
++    channels = (
++        round(original + (target - original) * accent_amount)
++        for original, target in zip(base.getRgb()[:3], accent.getRgb()[:3])
++    )
++    return ",".join(str(channel) for channel in channels)
++
++light = color("surface").lightnessF() >= 0.5
++view_tint, panel_tint, header_tint = (0.14, 0.27, 0.36) if light else (0.08, 0.17, 0.24)
++for section, base, amount in [
++    ("View", "surface", view_tint),
++    ("Window", "surfaceContainer", panel_tint),
++    ("Header", "surfaceContainerHigh", header_tint),
++    ("Button", "surfaceContainerHigh", panel_tint),
++]:
++    dolphin_scheme["Colors:" + section]["BackgroundNormal"] = tinted(base, amount)
++    dolphin_scheme["Colors:" + section]["BackgroundAlternate"] = tinted(base, amount + 0.035)
++
++dolphin_scheme["Colors:Header][Inactive"] = dict(dolphin_scheme["Colors:Header"])
++save_ini(data_home / "color-schemes/DMSDolphin.colors", dolphin_scheme)

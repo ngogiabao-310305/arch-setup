@@ -1,5 +1,3 @@
--- Template gốc từ DankMaterialShell / Dux Modular Shell (MIT License)
--- https://github.com/AvengeMedia/DankMaterialShell — post-install.sh chỉ chép file này nếu chưa có.
 -- ! Auto-generated file. Do not edit directly.
 -- Regenerate via DMS theme tools or remove require("dms.colors") from hyprland.lua to override.
 

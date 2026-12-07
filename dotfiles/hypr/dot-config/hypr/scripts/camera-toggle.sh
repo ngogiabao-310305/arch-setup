@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
-# Bật/tắt webcam bằng cách gỡ/nạp driver uvcvideo.
-# (Quyền chạy modprobe không cần mật khẩu được cấp trong /etc/sudoers.d/20-camera)
-# Laptop có nắp trượt / công tắc phần cứng thì dùng cái đó là an toàn nhất.
 set -euo pipefail
+label() { python3 "$(dirname -- "$(realpath -- "$0")")/dms_locale.py" "$1"; }
 notify() { notify-send -a "Camera" "$@" || true; }
 
-if lsmod | grep -q '^uvcvideo'; then
+if grep -q '^uvcvideo ' /proc/modules; then
     if sudo -n /usr/bin/modprobe -r uvcvideo 2>/dev/null; then
-        notify -i camera-off "Camera đã TẮT"
+        notify -i camera-off "$(label "Camera disabled")"
     else
-        notify -i dialog-error "Không tắt được camera" "Có app nào đang dùng camera không?"
+        notify -i dialog-error "$(label "Could not disable the camera")" "$(label "Check whether an app is using the camera.")"
     fi
 else
-    sudo -n /usr/bin/modprobe uvcvideo && notify -i camera-on "Camera đã BẬT"
+    sudo -n /usr/bin/modprobe uvcvideo && notify -i camera-on "$(label "Camera enabled")"
 fi

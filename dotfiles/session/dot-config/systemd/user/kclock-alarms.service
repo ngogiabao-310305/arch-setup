@@ -1,0 +1,12 @@
+[Unit]
+Description=Start KDE Clock alarms for Hyprland
+PartOf=hyprland-session.target
+ConditionFileIsExecutable=/usr/bin/kclockd
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/kclockd
+Restart=on-failure
+
+[Install]
+WantedBy=hyprland-session.target

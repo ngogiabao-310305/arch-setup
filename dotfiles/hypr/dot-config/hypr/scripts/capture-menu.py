@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+import configparser
+import json
+import os
+import socket
+import signal
+import subprocess
+import sys
+from ctypes import CDLL
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+# Load the Wayland layer-shell shim before GTK loads libwayland-client.
+CDLL("libgtk4-layer-shell.so.0")
+
+import gi
+
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+
+from gi.repository import Gdk, Gio, GLib, Gtk, Gtk4LayerShell
+
+from dms_locale import SESSION_FILE, language_tags, translate as tr
+
+
+DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+DMS_SCHEME = DATA_HOME / "color-schemes/DMSDolphin.colors"
+STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+PANEL_POSITION = STATE_HOME / "hypr-capture-menu/position.json"
+TOP = Gtk4LayerShell.Edge.TOP
+RIGHT = Gtk4LayerShell.Edge.RIGHT
+PALETTE_ROLES = {
+    "panel": ("Window", "BackgroundNormal", "#211e25"),
+    "text": ("Window", "ForegroundNormal", "#f2edf6"),
+    "button": ("Button", "BackgroundNormal", "#383240"),
+    "button_hover": ("Button", "BackgroundAlternate", "#4b4258"),
+    "accent": ("Selection", "BackgroundNormal", "#d0bcff"),
+    "accent_text": ("Selection", "ForegroundNormal", "#281a41"),
+}
+
+STYLE = """
+window { background: transparent; }
+.capture-panel {
+    padding: 8px;
+    background: @capture_panel;
+    border: 4px solid @capture_accent;
+    border-radius: 16px;
+    color: @capture_text;
+}
+.capture-panel button {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: @capture_button;
+    color: @capture_text;
+}
+.capture-panel button:hover { background: @capture_button_hover; }
+.capture-panel button:disabled { opacity: 0.55; }
+.capture-panel button:focus-visible {
+    outline: 2px solid @capture_accent;
+    outline-offset: 2px;
+}
+.capture-panel button.primary { background: @capture_accent; color: @capture_accent_text; }
+.capture-panel button.primary:hover { background: mix(@capture_accent, @capture_accent_text, 0.10); }
+.capture-panel .drag-handle {
+    padding: 0 4px;
+    color: @capture_text;
+}
+.capture-panel .status { padding: 0 6px; color: @capture_text; }
+"""
+
+
+def capture_stylesheet():
+    scheme = configparser.ConfigParser(interpolation=None)
+    try:
+        scheme.read(DMS_SCHEME)
+    except (OSError, ValueError, configparser.Error):
+        scheme.clear()
+
+    variables = []
+    for role, (group, key, fallback) in PALETTE_ROLES.items():
+        value = scheme.get("Colors:" + group, key, fallback="")
+        try:
+            red, green, blue = (int(channel) for channel in value.split(","))
+            if not all(0 <= channel <= 255 for channel in (red, green, blue)):
+                raise ValueError
+            color = f"rgb({red}, {green}, {blue})"
+        except ValueError:
+            color = fallback
+        variables.append(f"@define-color capture_{role} {color};")
+    return ("\n".join(variables) + STYLE).encode()
+
+
+def cursor_position():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    instance = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not runtime or not instance:
+        return None
+    socket_path = Path(runtime) / "hypr" / instance / ".socket.sock"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as ipc:
+            ipc.settimeout(0.05)
+            ipc.connect(str(socket_path))
+            ipc.sendall(b"j/cursorpos")
+            with ipc.makefile("rb") as response:
+                cursor = json.load(response)
+        return cursor["x"], cursor["y"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def load_position():
+    try:
+        position = json.loads(PANEL_POSITION.read_text())
+        return max(0, int(position["right"])), max(0, int(position["top"]))
+    except (OSError, ValueError, TypeError, KeyError):
+        return 12, 12
+
+
+def notify(title, message=""):
+    Gio.Subprocess.new(["notify-send", "-a", tr("Capture and record"), title, message],
+                       Gio.SubprocessFlags.NONE)
+
+
+class CaptureMenu(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="local.hyprland.CaptureMenu",
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.add_main_option("toggle-recording", 0, GLib.OptionFlags.NONE,
+                             GLib.OptionArg.NONE, tr("Start or save a recording"), None)
+        self.add_main_option("toggle-replay", 0, GLib.OptionFlags.NONE,
+                             GLib.OptionArg.NONE, tr("Toggle replay"), None)
+        self.add_main_option("save-replay", 0, GLib.OptionFlags.NONE,
+                             GLib.OptionArg.NONE, tr("Save replay"), None)
+        self.window = None
+        self.replay = None
+        self.replay_badge = None
+        self.replay_session = None
+        self.replay_stopping = False
+        self.recorder_timer = 0
+        self.cancelled_start = False
+        self.selecting = False
+        self.recorder = None
+        self.runtime = None
+        self.output = None
+        self.state = "idle"
+        self.changing_pause = False
+        self.panel_position = load_position()
+        self.drag_origin = None
+        self.language = ()
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        self.css = Gtk.CssProvider()
+        self.css.load_from_data(capture_stylesheet())
+        Gtk.StyleContext.add_provider_for_display(
+            display, self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if SESSION_FILE.parent.is_dir():
+            self.locale_monitor = Gio.File.new_for_path(str(SESSION_FILE.parent)).monitor_directory(
+                Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self.locale_monitor.connect("changed", self.locale_changed)
+        if DMS_SCHEME.parent.is_dir():
+            self.theme_monitor = Gio.File.new_for_path(str(DMS_SCHEME.parent)).monitor_directory(
+                Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self.theme_monitor.connect("changed", self.theme_changed)
+
+    def theme_changed(self, _monitor, file, other_file, _event):
+        if any(item and item.get_path() == str(DMS_SCHEME) for item in (file, other_file)):
+            self.css.load_from_data(capture_stylesheet())
+
+    def locale_changed(self, _monitor, file, other_file, _event):
+        if any(item and item.get_path() == str(SESSION_FILE) for item in (file, other_file)):
+            if self.window and language_tags() != self.language:
+                self.update_language()
+            if self.replay_badge:
+                self.replay_badge.get_child().set_label(tr("● Replay on"))
+
+    def update_language(self):
+        self.language = language_tags()
+        self.window.set_title(tr("Capture and record"))
+        self.drag_handle.set_tooltip_text(tr("Drag to move"))
+        self.capture.set_label(tr("Capture"))
+        self.record.set_label(tr("Record screen"))
+        self.cancel.set_label(tr("Cancel"))
+        self.save.set_label(tr("Save"))
+        self.update_controls()
+
+    def do_command_line(self, command_line):
+        if Gdk.Display.get_default() is None:
+            print(tr("Could not open the Wayland display."), file=sys.stderr)
+            return 1
+        options = command_line.get_options_dict()
+        if options.contains("toggle-replay"):
+            if self.replay:
+                self.stop_replay()
+            else:
+                self.start_replay()
+        elif options.contains("save-replay"):
+            self.save_replay()
+        elif options.contains("toggle-recording"):
+            if self.state == "idle" and not self.selecting:
+                self.open_menu()
+                self.start_recording()
+            elif self.state == "starting":
+                self.cancel_start()
+            elif self.state in ("recording", "paused"):
+                self.save_recording()
+        else:
+            self.activate()
+        return 0
+
+    def do_activate(self):
+        if self.selecting:
+            return
+        if self.window and self.window.get_visible():
+            self.window.close()
+        else:
+            self.open_menu()
+
+    def open_menu(self):
+        if self.window is None:
+            self.window = Gtk.ApplicationWindow(application=self, title=tr("Capture and record"))
+            self.window.set_decorated(False)
+            self.window.connect("close-request", self.close_menu)
+
+            Gtk4LayerShell.init_for_window(self.window)
+            Gtk4LayerShell.set_namespace(self.window, "hypr-capture-menu")
+            Gtk4LayerShell.set_layer(self.window, Gtk4LayerShell.Layer.OVERLAY)
+            Gtk4LayerShell.set_anchor(self.window, TOP, True)
+            Gtk4LayerShell.set_anchor(self.window, RIGHT, True)
+            self.place_panel(*self.panel_position)
+            self.window.connect("map", self.clamp_after_map)
+
+            keys = Gtk.EventControllerKey()
+            keys.connect("key-pressed", self.handle_key)
+            self.window.add_controller(keys)
+
+            panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            panel.add_css_class("capture-panel")
+            self.window.set_child(panel)
+            handle = Gtk.Image.new_from_icon_name("list-drag-handle-symbolic")
+            handle.set_pixel_size(18)
+            handle.set_tooltip_text(tr("Drag to move"))
+            handle.set_cursor_from_name("grab")
+            handle.add_css_class("drag-handle")
+            panel.append(handle)
+            self.drag_handle = handle
+            drag = Gtk.GestureDrag()
+            drag.set_button(Gdk.BUTTON_PRIMARY)
+            drag.connect("drag-begin", self.begin_drag)
+            drag.connect("drag-update", self.move_drag)
+            drag.connect("drag-end", self.end_drag)
+            handle.add_controller(drag)
+            self.status = Gtk.Label()
+            self.status.add_css_class("status")
+            panel.append(self.status)
+            self.capture = self.add_button(panel, tr("Capture"), self.take_screenshot)
+            self.record = self.add_button(panel, tr("Record screen"), self.start_recording)
+            self.cancel = self.add_button(panel, tr("Cancel"), self.cancel_or_close)
+            self.pause = self.add_button(panel, tr("Pause"), self.change_pause)
+            self.save = self.add_button(panel, tr("Save"), self.save_recording)
+            self.capture.add_css_class("primary")
+            self.save.add_css_class("primary")
+        self.update_language()
+        self.window.present()
+        if self.state == "idle":
+            self.capture.grab_focus()
+
+    def clamp_after_map(self, window):
+        window.add_tick_callback(self.fit_panel)
+
+    def fit_panel(self, window, _clock):
+        self.place_panel(*self.panel_position)
+        return GLib.SOURCE_REMOVE
+
+    def place_panel(self, right, top):
+        surface = self.window.get_surface()
+        monitor = self.window.get_display().get_monitor_at_surface(surface) if surface else None
+        if monitor:
+            bounds = monitor.get_geometry()
+            right = min(right, max(0, bounds.width - self.window.get_width()))
+            top = min(top, max(0, bounds.height - self.window.get_height()))
+        position = max(0, right), max(0, top)
+        for edge, margin in zip((RIGHT, TOP), position):
+            if Gtk4LayerShell.get_margin(self.window, edge) != margin:
+                Gtk4LayerShell.set_margin(self.window, edge, margin)
+        self.panel_position = position
+
+    def begin_drag(self, gesture, _x, _y):
+        cursor = cursor_position()
+        if cursor is None:
+            return
+        self.drag_origin = cursor, self.panel_position
+        gesture.get_widget().set_cursor_from_name("grabbing")
+
+    def move_drag(self, _gesture, _dx, _dy):
+        if self.drag_origin is None:
+            return
+        cursor = cursor_position()
+        if cursor is None:
+            return
+        (start_x, start_y), (right, top) = self.drag_origin
+        self.place_panel(round(right + start_x - cursor[0]), round(top + cursor[1] - start_y))
+
+    def end_drag(self, gesture, dx, dy):
+        if self.drag_origin is None:
+            return
+        initial_position = self.drag_origin[1]
+        self.move_drag(gesture, dx, dy)
+        self.drag_origin = None
+        gesture.get_widget().set_cursor_from_name("grab")
+        if self.panel_position != initial_position:
+            right, top = self.panel_position
+            try:
+                PANEL_POSITION.parent.mkdir(parents=True, exist_ok=True)
+                GLib.file_set_contents(str(PANEL_POSITION), json.dumps({"right": right, "top": top}).encode())
+            except (OSError, GLib.Error) as error:
+                print(tr("Could not save the capture panel position"), error, file=sys.stderr)
+
+    @staticmethod
+    def add_button(panel, label, action):
+        button = Gtk.Button(label=label)
+        button.connect("clicked", lambda _button: action())
+        panel.append(button)
+        return button
+
+    def close_menu(self, window):
+        if self.state != "idle":
+            window.hide()
+            return True
+        self.window = None
+        return False
+
+    def handle_key(self, _controller, key, _code, _modifiers):
+        if key == Gdk.KEY_Escape:
+            self.cancel_or_close()
+            return True
+        return False
+
+    def update_controls(self):
+        idle = self.state == "idle"
+        can_control = self.state in ("recording", "paused") and not self.changing_pause
+        paused = self.state == "paused"
+        for button in (self.capture, self.record):
+            button.set_visible(idle)
+        self.cancel.set_visible(idle or self.state == "starting")
+        for button in (self.pause, self.save):
+            button.set_visible(not idle and self.state != "starting")
+            button.set_sensitive(can_control)
+        self.pause.set_label(tr("Resume recording") if paused else tr("Pause"))
+        self.status.set_visible(not idle)
+        self.status.set_label({
+            "idle": "", "starting": tr("Starting…"), "recording": "● " + tr("Recording"),
+            "paused": tr("Paused"), "saving": tr("Saving…"),
+        }[self.state])
+        keyboard_mode = (Gtk4LayerShell.KeyboardMode.ON_DEMAND if idle or self.state == "starting"
+                         else Gtk4LayerShell.KeyboardMode.NONE)
+        Gtk4LayerShell.set_keyboard_mode(self.window, keyboard_mode)
+
+    def take_screenshot(self):
+        self.selecting = True
+        self.hold()
+        self.window.close()
+        # Give the compositor time to remove the menu before opening the selector.
+        GLib.timeout_add(120, self.start_selection)
+
+    def start_selection(self):
+        try:
+            selector = Gio.Subprocess.new(["dms", "screenshot", "--no-confirm"],
+                                          Gio.SubprocessFlags.STDOUT_SILENCE)
+            selector.wait_async(None, self.selection_finished)
+        except GLib.Error as error:
+            notify(tr("Could not open the screenshot selector"), error.message)
+            self.selection_finished()
+        return GLib.SOURCE_REMOVE
+
+    def selection_finished(self, *_args):
+        self.selecting = False
+        self.release()
+
+    @staticmethod
+    def focused_monitor():
+        monitors = json.loads(subprocess.check_output(
+            ["hyprctl", "-j", "monitors"], text=True, timeout=3))
+        monitor = next((entry["name"] for entry in monitors if entry["focused"]), None)
+        if monitor is None:
+            raise ValueError(tr("Hyprland has no focused display."))
+        return monitor
+
+    def start_recording(self):
+        try:
+            monitor = self.focused_monitor()
+            folder = Path.home() / "Videos" / "Recordings"
+            folder.mkdir(parents=True, exist_ok=True)
+            self.output = folder / datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f.mp4")
+            self.runtime = TemporaryDirectory(prefix="hypr-capture-", dir=GLib.get_user_runtime_dir())
+            self.socket = Path(self.runtime.name) / "gsr.sock"
+            self.recorder = Gio.Subprocess.new(
+                ["gpu-screen-recorder", "-w", monitor, "-f", "60", "-a", "default_output",
+                 "-o", str(self.output), "-ipc", str(self.socket)],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except (GLib.Error, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.clear_runtime()
+            notify(tr("Could not start recording"), str(error))
+            return
+
+        self.state = "starting"
+        self.cancelled_start = False
+        self.update_controls()
+        self.recorder.communicate_utf8_async(None, None, self.recording_finished)
+        GLib.timeout_add(80, self.wait_for_recorder)
+        self.recorder_timer = GLib.timeout_add_seconds(12, self.recording_start_timeout)
+
+    def hide_start_timer(self):
+        if self.recorder_timer:
+            GLib.source_remove(self.recorder_timer)
+            self.recorder_timer = 0
+
+    def cancel_or_close(self):
+        if self.state == "starting":
+            self.cancel_start()
+        else:
+            self.window.close()
+
+    def cancel_start(self):
+        if self.state == "starting" and not self.cancelled_start:
+            self.cancelled_start = True
+            self.recorder.force_exit()
+
+    def recording_start_timeout(self):
+        self.recorder_timer = 0
+        if self.state == "starting" and not self.cancelled_start:
+            notify(tr("Could not start recording"), tr("The recorder did not respond in time."))
+            self.cancel_start()
+        return GLib.SOURCE_REMOVE
+
+    def wait_for_recorder(self):
+        if self.state != "starting" or self.cancelled_start:
+            return GLib.SOURCE_REMOVE
+        if not self.socket.is_socket():
+            return GLib.SOURCE_CONTINUE
+        self.hide_start_timer()
+        self.state = "recording"
+        self.update_controls()
+        return GLib.SOURCE_REMOVE
+
+    def change_pause(self):
+        paused = self.state == "recording"
+        self.changing_pause = True
+        self.update_controls()
+        self.send_recording_command(
+            ["set-paused", "true" if paused else "false"], "paused" if paused else "recording")
+
+    def save_recording(self):
+        if self.changing_pause:
+            return
+        previous_state = self.state
+        self.state = "saving"
+        self.update_controls()
+        self.send_recording_command(["stop"], previous_state)
+
+    def send_recording_command(self, command, next_state):
+        recorder = self.recorder
+
+        def command_failed(message):
+            if self.state == "saving":
+                self.state = next_state
+            self.changing_pause = False
+            self.update_controls()
+            notify(tr("Could not control the recording"), message)
+
+        def command_finished(process, result):
+            if self.recorder is not recorder:
+                return
+            try:
+                _, _stdout, stderr = process.communicate_utf8_finish(result)
+            except GLib.Error as error:
+                command_failed(error.message)
+                return
+            if not process.get_successful():
+                command_failed(stderr.strip())
+                return
+            if command[0] == "set-paused":
+                self.state = next_state
+                self.changing_pause = False
+                self.update_controls()
+
+        try:
+            control = Gio.Subprocess.new(
+                ["gsr-cli", "-ipc", str(self.socket), *command],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
+            control.communicate_utf8_async(None, None, command_finished)
+        except GLib.Error as error:
+            command_failed(error.message)
+
+    def clear_runtime(self):
+        if self.runtime:
+            self.runtime.cleanup()
+            self.runtime = None
+
+    def recording_finished(self, process, result):
+        self.hide_start_timer()
+        try:
+            _, _stdout, stderr = process.communicate_utf8_finish(result)
+            if self.cancelled_start:
+                return
+            if process.get_successful() and self.output.is_file() and self.output.stat().st_size:
+                notify(tr("Recording saved"), str(self.output))
+            else:
+                details = "\n".join(stderr.strip().splitlines()[-3:])
+                notify(tr("Could not save the recording"), details or tr("The recorder exited without creating a video."))
+        except (GLib.Error, OSError) as error:
+            if not self.cancelled_start:
+                notify(tr("Could not save the recording"), str(error))
+        finally:
+            self.clear_runtime()
+            self.recorder = None
+            self.changing_pause = False
+            self.state = "idle"
+            self.window.close()
+
+
+    @staticmethod
+    def login_session():
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        device = bus.call_sync(
+            "org.freedesktop.login1", "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager", "GetSessionByPID",
+            GLib.Variant("(u)", (os.getpid(),)), GLib.VariantType.new("(o)"),
+            Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+        return Gio.DBusProxy.new_sync(
+            bus, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, "org.freedesktop.login1",
+            device, "org.freedesktop.login1.Session", None)
+
+    @staticmethod
+    def session_unlocked(session):
+        locked = session.get_cached_property("LockedHint")
+        return locked is not None and not locked.unpack()
+
+    def start_replay(self):
+        try:
+            session = self.login_session()
+            if not self.session_unlocked(session):
+                notify(tr("Replay is disabled"), tr("Unlock the session before starting replay."))
+                return
+            monitor = self.focused_monitor()
+            folder = Path.home() / "Videos/Replays"
+            folder.mkdir(parents=True, exist_ok=True)
+            self.replay = Gio.Subprocess.new(
+                ["gpu-screen-recorder", "-w", monitor, "-f", "60", "-a", "default_output",
+                 "-c", "mp4", "-r", "60", "-o", str(folder)],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except (GLib.Error, OSError, ValueError, subprocess.SubprocessError) as error:
+            notify(tr("Could not start recording"), str(error))
+            return
+
+        self.hold()
+        self.replay_stopping = False
+        self.replay_session = session
+        self.replay_session.connect("g-properties-changed", self.replay_session_changed)
+        self.replay.communicate_utf8_async(None, None, self.replay_finished)
+        if not self.session_unlocked(session):
+            self.stop_replay()
+            return
+
+        badge = Gtk.ApplicationWindow(application=self)
+        badge.set_decorated(False)
+        Gtk4LayerShell.init_for_window(badge)
+        Gtk4LayerShell.set_namespace(badge, "hypr-replay-indicator")
+        Gtk4LayerShell.set_layer(badge, Gtk4LayerShell.Layer.OVERLAY)
+        Gtk4LayerShell.set_keyboard_mode(badge, Gtk4LayerShell.KeyboardMode.NONE)
+        for edge in (Gtk4LayerShell.Edge.BOTTOM, Gtk4LayerShell.Edge.RIGHT):
+            Gtk4LayerShell.set_anchor(badge, edge, True)
+            Gtk4LayerShell.set_margin(badge, edge, 12)
+        button = Gtk.Button(label=tr("● Replay on"))
+        button.add_css_class("capture-panel")
+        button.set_tooltip_text(tr("Stop replay"))
+        button.connect("clicked", lambda _button: self.stop_replay())
+        badge.set_child(button)
+        self.replay_badge = badge
+        badge.present()
+
+    def replay_session_changed(self, session, _changed, _invalidated):
+        if not self.session_unlocked(session):
+            self.stop_replay()
+
+    def stop_replay(self):
+        if self.replay and not self.replay_stopping:
+            self.replay_stopping = True
+            self.replay.send_signal(signal.SIGINT)
+            replay = self.replay
+            def ensure_stopped():
+                if self.replay is replay:
+                    replay.force_exit()
+                return GLib.SOURCE_REMOVE
+            GLib.timeout_add_seconds(3, ensure_stopped)
+
+    def save_replay(self):
+        if self.replay and not self.replay_stopping and self.session_unlocked(self.replay_session):
+            self.replay.send_signal(signal.SIGUSR1)
+            notify(tr("Saving replay…"), str(Path.home() / "Videos/Replays"))
+        else:
+            notify(tr("Replay is disabled"), tr("Press Super+Alt+P to enable replay first"))
+
+    def replay_finished(self, process, result):
+        try:
+            _, _stdout, stderr = process.communicate_utf8_finish(result)
+            if not self.replay_stopping and not process.get_successful():
+                notify(tr("Could not start recording"), "\n".join(stderr.strip().splitlines()[-3:]))
+        except GLib.Error as error:
+            if not self.replay_stopping:
+                notify(tr("Could not start recording"), error.message)
+        finally:
+            if self.replay_badge:
+                self.replay_badge.destroy()
+                self.replay_badge = None
+            self.replay_session = None
+            self.replay = None
+            self.replay_stopping = False
+            self.release()
+
+
+if __name__ == "__main__":
+    sys.exit(CaptureMenu().run(sys.argv))
