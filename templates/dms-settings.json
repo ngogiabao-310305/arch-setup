@@ -2,11 +2,16 @@
   "acMonitorTimeout": 0,
   "acPostLockMonitorTimeout": 0,
   "acSuspendTimeout": 0,
+  "audioWheelScrollAmount": 1,
   "batteryChargeLimit": 80,
   "batteryMonitorTimeout": 3600,
   "batteryNotifyChargeLimit": false,
   "batteryPostLockMonitorTimeout": 3600,
   "batteryScaleToChargeLimit": false,
   "batterySuspendTimeout": 3600,
+  "cursorSettings": {
+    "theme": "Bibata-Modern-Classic",
+    "size": 24
+  },
   "lockAtStartup": false
 }

@@ -42,6 +42,9 @@ rebind("SUPER + ALT + C", hl.dsp.exec_cmd(scripts .. "camera-toggle.sh"))
 rebind("XF86TouchpadToggle", hl.dsp.exec_cmd(scripts .. "touchpad-toggle.sh"), { locked = true })
 rebind("XF86Calculator", hl.dsp.exec_cmd("dms ipc call spotlight toggle"))
 
+rebind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("dms ipc call audio increment 1"), { locked = true, repeating = true })
+rebind("XF86AudioLowerVolume", hl.dsp.exec_cmd("dms ipc call audio decrement 1"), { locked = true, repeating = true })
+
 hl.bind("SUPER + ALT + H", function()
     local window = hl.get_active_window()
     if not window or not window.workspace or not window.monitor then return end

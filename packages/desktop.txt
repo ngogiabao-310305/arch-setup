@@ -45,6 +45,8 @@ ttf-nerd-fonts-symbols
 inter-font
 papirus-icon-theme
 bibata-cursor-theme-bin
+pyside6
+python-pillow
 brave-bin
 torbrowser-launcher
 python-gobject

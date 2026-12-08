@@ -1,0 +1,249 @@
+#!/usr/bin/python3
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+from struct import Struct
+import subprocess
+from tempfile import mkdtemp
+from time import sleep
+
+from PIL import Image, ImageChops
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QColorDialog,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+)
+
+
+SOURCE = Path("/usr/share/icons/Bibata-Modern-Classic/cursors")
+ICONS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "icons"
+THEME_NAME = "Bibata-Modern-Custom"
+FILE_HEADER = Struct("<4sIII")
+TABLE_ENTRY = Struct("<III")
+IMAGE_HEADER = Struct("<9I")
+IMAGE_CHUNK = 0xFFFD0002
+
+
+def image_frames(data):
+    magic, table_offset, _, entries = FILE_HEADER.unpack_from(data)
+    if magic != b"Xcur":
+        raise ValueError("Invalid Xcursor file")
+
+    for entry in range(entries):
+        kind, size, position = TABLE_ENTRY.unpack_from(
+            data, table_offset + entry * TABLE_ENTRY.size
+        )
+        if kind == IMAGE_CHUNK:
+            header_size, _, _, _, width, height, _, _, _ = IMAGE_HEADER.unpack_from(
+                data, position
+            )
+            start = position + header_size
+            yield size, width, height, start, start + 4 * width * height
+
+
+def recolor_pixels(pixels, width, height, fill, outline):
+    image = Image.frombytes("RGBA", (width, height), pixels, "raw", "BGRA")
+    red, green, blue, alpha = image.split()
+    spread = ImageChops.lighter(
+        ImageChops.difference(red, green), ImageChops.difference(red, blue)
+    )
+    neutral = spread.point([255, 255, 255] + [0] * 253)
+
+    # In premultiplied Xcursor pixels, the neutral shade blends fill and outline.
+    channels = []
+    for channel, fill_value, outline_value in zip(
+        (red, green, blue), fill.getRgb()[:3], outline.getRgb()[:3]
+    ):
+        dark = ImageChops.subtract(alpha, channel)
+        fill_channel = dark.point([(value * fill_value + 127) // 255 for value in range(256)])
+        outline_channel = channel.point(
+            [(value * outline_value + 127) // 255 for value in range(256)]
+        )
+        mixed = ImageChops.add(fill_channel, outline_channel)
+        channels.append(ImageChops.composite(mixed, channel, neutral))
+
+    return Image.merge("RGBA", (*channels, alpha)).tobytes("raw", "BGRA")
+
+
+def recolor_cursor(data, fill, outline):
+    for _, width, height, start, end in image_frames(data):
+        data[start:end] = recolor_pixels(bytes(data[start:end]), width, height, fill, outline)
+
+    return data
+
+
+def create_theme(fill, outline):
+    theme = ICONS / THEME_NAME
+    theme.mkdir(parents=True, exist_ok=True)
+    active = theme / "cursors"
+    with (theme / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved_fill, saved_outline = saved_colors()
+        if saved_fill == fill and saved_outline == outline:
+            return
+
+        previous = active.readlink() if active.is_symlink() else None
+        frames = Path(mkdtemp(prefix=".frames-", dir=theme))
+        try:
+            for source in SOURCE.iterdir():
+                output = frames / source.name
+                if source.is_symlink():
+                    output.symlink_to(os.readlink(source))
+                elif source.is_file():
+                    original = source.read_bytes()
+                    updated = recolor_cursor(bytearray(original), fill, outline)
+                    if original == updated:
+                        output.symlink_to(source)
+                    else:
+                        output.write_bytes(updated)
+            (frames / ".color").write_text(fill.name())
+            (frames / ".outline").write_text(outline.name())
+
+            (theme / "index.theme").write_text(
+                f"[Icon Theme]\nName={THEME_NAME}\nComment=Custom Bibata Modern cursor\n"
+                "Inherits=Bibata-Modern-Classic\n",
+                encoding="utf-8",
+            )
+
+            # Replace the whole cursor set at once; readers see a complete set.
+            link = frames / ".next"
+            link.symlink_to(frames.name, target_is_directory=True)
+            link.replace(active)
+        except Exception:
+            shutil.rmtree(frames)
+            raise
+
+        if previous and previous.name == str(previous) and previous.name.startswith(".frames-"):
+            shutil.rmtree(theme / previous)
+
+
+def current_settings():
+    try:
+        result = subprocess.check_output(
+            ["dms", "ipc", "call", "settings", "get", "cursorSettings"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        )
+        return json.loads(result)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+
+
+def refresh_cursor(size):
+    # XCursor caches theme name, size and scale. Switching themes first also
+    # lets GSettings notify clients that cache their cursor images.
+    for name in ("Bibata-Modern-Classic", THEME_NAME):
+        result = subprocess.check_output(
+            ["hyprctl", "setcursor", name, str(size)], text=True, timeout=5
+        )
+        if result.strip() != "ok":
+            raise RuntimeError(result.strip())
+        if name != THEME_NAME:
+            sleep(0.15)
+
+
+def saved_colors():
+    active = ICONS / THEME_NAME / "cursors"
+    fill_file = active / ".color"
+    outline_file = active / ".outline"
+    fill = QColor(fill_file.read_text().strip()) if fill_file.is_file() else QColor()
+    outline = (
+        QColor(outline_file.read_text().strip()) if outline_file.is_file() else QColor("#ffffff")
+    )
+    return fill, outline
+
+
+class CursorColorsDialog(QDialog):
+    def __init__(self, fill, outline):
+        super().__init__()
+        self.setWindowTitle("Bibata Cursor Color")
+        self.fill = fill
+        self.outline = outline
+
+        self.fill_button = QPushButton()
+        self.fill_button.clicked.connect(lambda: self.pick_color("fill", "Choose fill color"))
+        self.outline_button = QPushButton()
+        self.outline_button.clicked.connect(lambda: self.pick_color("outline", "Choose outline color"))
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Apply")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancel")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+
+        form = QFormLayout(self)
+        form.addRow("Fill color", self.fill_button)
+        form.addRow("Outline color", self.outline_button)
+        form.addRow("Preview", self.preview)
+        form.addRow(buttons)
+        self.update_preview()
+
+    def pick_color(self, attribute, title):
+        color = QColorDialog.getColor(
+            getattr(self, attribute), self, title,
+            QColorDialog.ColorDialogOption.DontUseNativeDialog,
+        )
+        if color.isValid():
+            setattr(self, attribute, color)
+            self.update_preview()
+
+    def update_preview(self):
+        for button, color in ((self.fill_button, self.fill), (self.outline_button, self.outline)):
+            swatch = QPixmap(16, 16)
+            swatch.fill(color)
+            button.setIcon(QIcon(swatch))
+            button.setText(color.name().upper())
+
+        arrow = (SOURCE / "left_ptr").read_bytes()
+        _, width, height, start, end = min(image_frames(arrow), key=lambda frame: abs(frame[0] - 64))
+        pixels = recolor_pixels(arrow[start:end], width, height, self.fill, self.outline)
+        cursor = QImage(pixels, width, height, QImage.Format.Format_ARGB32_Premultiplied)
+        self.preview.setPixmap(QPixmap.fromImage(cursor))
+
+
+def main():
+    app = QApplication([])
+    app.setApplicationName("Cursor Color")
+    app.setDesktopFileName("local.bibata-cursor-color")
+    fill, outline = saved_colors()
+    try:
+        dialog = CursorColorsDialog(
+            fill if fill.isValid() else QColor("#3b82f6"),
+            outline if outline.isValid() else QColor("#ffffff"),
+        )
+        if not dialog.exec():
+            return
+
+        create_theme(dialog.fill, dialog.outline)
+        settings = current_settings()
+        if settings.get("theme") == THEME_NAME:
+            refresh_cursor(settings.get("size", 24))
+            return
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        QMessageBox.critical(None, "Could not change the cursor color", str(error))
+        return
+
+    QMessageBox.information(
+        None,
+        "Cursor colors saved",
+        f"In DMS, open Wallpaper & colors → Cursor → Theme and select {THEME_NAME}.",
+    )
+    subprocess.run(["dms", "ipc", "call", "settings", "openWith", "personalization"], check=False)
+
+
+if __name__ == "__main__":
+    main()

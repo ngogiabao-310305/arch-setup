@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cursor Color
+Comment=Choose the fill and outline colors for the Bibata Modern cursor
+Exec=sh -c "exec ~/.local/bin/bibata-cursor-color"
+Icon=preferences-desktop-mouse
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=cursor;mouse;color;Bibata;

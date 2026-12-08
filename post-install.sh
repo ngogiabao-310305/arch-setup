@@ -247,7 +247,12 @@ done
 run sed -i 's/{{TERMINAL_COMMAND}}/ghostty/g' "$HOME/.config/hypr/dms/binds.lua"
 copy_if_absent "$REPO_DIR/templates/ghostty-dankcolors" "$HOME/.config/ghostty/themes/dankcolors"
 copy_if_absent "$REPO_DIR/templates/fcitx5-profile"     "$HOME/.config/fcitx5/profile"
-copy_if_absent "$REPO_DIR/templates/dms-settings.json" "$HOME/.config/dms/settings.json"
+dms_settings="$HOME/.config/dms/settings.json"
+if [[ ! -e "$dms_settings" ]]; then
+    copy_if_absent "$REPO_DIR/templates/dms-settings.json" "$dms_settings"
+    run gsettings set org.gnome.desktop.interface cursor-theme Bibata-Modern-Classic ||
+        warn "Could not set the initial GTK cursor theme."
+fi
 copy_if_absent "$REPO_DIR/templates/dms-plugin-settings.json" "$HOME/.config/dms/plugin_settings.json"
 
 for v in gtk-3.0 gtk-4.0; do
@@ -256,7 +261,6 @@ for v in gtk-3.0 gtk-4.0; do
     run_sh "grep -q '^gtk-im-module' '$ini' || echo 'gtk-im-module=fcitx' >> '$ini'"
 done
 
-run_sh "gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true"
 run_sh "gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' 2>/dev/null || true"
 run_sh "gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' 2>/dev/null || true"
 
