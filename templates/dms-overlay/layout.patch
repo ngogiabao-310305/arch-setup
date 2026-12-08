@@ -1490,3 +1490,65 @@
          if (JSON.stringify(events) === JSON.stringify(selectedDateEvents))
              return;
          selectedDateEvents = events;
+--- a/Services/DgopService.qml
++++ b/Services/DgopService.qml
+@@ -49,7 +49,10 @@
+ 
+     property real cpuUsage: 0
+     property real cpuFrequency: 0
+-    property real cpuTemperature: 0
++    readonly property real cpuTemperature: packageTemperature > 0 ? packageTemperature : backendCpuTemperature
++    property real backendCpuTemperature: 0
++    property real packageTemperature: 0
++    property string packageTemperaturePath: ""
+     property int cpuCores: 1
+     property string cpuModel: ""
+     property var perCoreCpuUsage: []
+@@ -710,7 +713,7 @@
+ 
+             cpuUsage = Math.round((cpu.usage || 0) * 10) / 10;
+             cpuFrequency = Math.round(cpu.frequency || 0);
+-            cpuTemperature = Math.round(cpu.temperature || 0);
++            backendCpuTemperature = Math.round(cpu.temperature || 0);
+             cpuCores = cpu.count || 1;
+             cpuModel = cpu.model || "";
+             perCoreCpuUsage = cpu.coreUsage || [];
+@@ -1068,6 +1071,38 @@
+         processes = sorted.slice(0, processLimit);
+     }
+ 
++    // Read Intel's package sensor directly while a CPU widget is active.
++    Component.onCompleted: packageSensorLookup.running = true
++
++    Process {
++        id: packageSensorLookup
++        command: ["sh", "-c", "for sensor in /sys/devices/platform/coretemp.*/hwmon/hwmon*/temp1_input; do if [ -r \"$sensor\" ]; then printf '%s\\n' \"$sensor\"; break; fi; done"]
++        stdout: StdioCollector {
++            onStreamFinished: root.packageTemperaturePath = text.trim()
++        }
++    }
++
++    FileView {
++        id: packageTemperatureFile
++        path: root.pollingActive && root.hasModule("cpu") ? root.packageTemperaturePath : ""
++        onPathChanged: {
++            if (!path)
++                root.packageTemperature = 0;
++        }
++        onLoaded: {
++            const millidegrees = Number(text().trim());
++            root.packageTemperature = millidegrees > 0 && millidegrees <= 130000 ? Math.round(millidegrees / 1000) : 0;
++        }
++        onLoadFailed: root.packageTemperature = 0
++    }
++
++    Timer {
++        interval: root.powerSaver ? 2000 : 1000
++        running: packageTemperatureFile.path !== ""
++        repeat: true
++        onTriggered: packageTemperatureFile.reload()
++    }
++
+     Timer {
+         id: primeTimer
+         interval: 1000
