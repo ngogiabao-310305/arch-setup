@@ -56,8 +56,10 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 ### Match the desktop
 
 - Select **Hyprland** in the login screen. Select **Plasma** to troubleshoot a broken Hyprland configuration.
+- The desktop setup installs Firefox and Haruna from Flathub for your user account. Brave remains the default browser for web links.
+- Double-click a local image in Dolphin to open it in **Gwenview**. Use **Space** and **Backspace** to move through the folder. Videos open in **Haruna**, which builds a playlist from the other videos in the same folder.
 - DMS dashboard → **Updates** launches separate Arch and Kali update dialogs. Enable **System Updates** in DMS plugin settings if the tab is hidden.
-- The DMS overlay contains the reference layout, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
+- The DMS overlay contains the reference layout, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
 - Select `~/.config/dms/custom-palette.json` in DMS to use the reference dark and light colors. A fresh DMS configuration starts with the reference 80% battery charge limit. The hardware must support setting that threshold.
 - Run `bash scripts/build-native-frame.sh` to build the optional Brave and ChatGPT window-controls plugin against the installed Hyprland headers. Rebuild it after upgrading Hyprland.
 - Run `fcitx5-configtool` to configure the optional Bamboo input method. The repository is written in English.

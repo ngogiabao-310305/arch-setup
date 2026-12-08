@@ -188,7 +188,20 @@ camera_rule="$REPO_DIR/system/sudoers.d/20-camera"
 run sudo visudo -cqf "$camera_rule"
 run sudo install -m 440 "$camera_rule" /etc/sudoers.d/20-camera
 
-run_sh "flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true"
+if [[ $DRY_RUN == 1 ]] || command -v flatpak >/dev/null; then
+    if run flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
+        for app in org.mozilla.firefox org.kde.haruna; do
+            if ! flatpak --user info "$app" >/dev/null 2>&1; then
+                run flatpak --user install --noninteractive --assumeyes flathub "$app" ||
+                    MISSING+=("Flatpak: $app")
+            fi
+        done
+    else
+        MISSING+=("Flatpak: Flathub")
+    fi
+else
+    MISSING+=("Flatpak: org.mozilla.firefox and org.kde.haruna")
+fi
 
 # =============================================================================
 step "6. Plymouth and boot configuration"
@@ -268,6 +281,19 @@ fi
 run_sh "xdg-settings set default-web-browser brave-browser.desktop 2>/dev/null || true"
 run_sh "xdg-mime default org.kde.dolphin.desktop inode/directory 2>/dev/null || true"
 run_sh "xdg-mime default org.kde.okular.desktop application/pdf 2>/dev/null || true"
+
+if [[ $DRY_RUN == 1 || -f /usr/share/applications/org.kde.gwenview.desktop ]]; then
+    run xdg-mime default org.kde.gwenview.desktop \
+        image/avif image/bmp image/gif image/heif image/jpeg image/jxl \
+        image/png image/svg+xml image/tiff image/webp ||
+        warn "Could not set Gwenview as the image viewer."
+fi
+if [[ $DRY_RUN == 1 ]] || flatpak --user info org.kde.haruna >/dev/null 2>&1; then
+    run xdg-mime default org.kde.haruna.desktop \
+        video/mp4 video/x-matroska video/mpeg video/ogg video/quicktime \
+        video/vnd.avi video/x-msvideo video/mp2t video/webm video/x-ms-wmv ||
+        warn "Could not set Haruna as the video player."
+fi
 
 # Git
 [[ -n "$GIT_NAME"  ]] && run git config --global user.name "$GIT_NAME"

@@ -1471,3 +1471,22 @@
 +
 +dolphin_scheme["Colors:Header][Inactive"] = dict(dolphin_scheme["Colors:Header"])
 +save_ini(data_home / "color-schemes/DMSDolphin.colors", dolphin_scheme)
+--- a/Modules/DDash/Overview/CalendarOverviewCard.qml
++++ b/Modules/DDash/Overview/CalendarOverviewCard.qml
+@@ -62,13 +62,14 @@
+     }
+ 
+     function eventColorsFor(date) {
+-        if (!CalendarService.calendarAvailable || !CalendarService.hasEventsForDate(date))
++        if (!CalendarService.hasEventsForDate(date))
+             return [];
+         return CalendarService.getEventsForDate(date).map(event => event.color?.length ? event.color : Theme.primary);
+     }
+ 
+     function updateSelectedDateEvents() {
+-        const events = CalendarService.calendarAvailable ? CalendarService.getEventsForDate(selectedDate) : [];
++        // The service merges local tasks even without a calendar backend.
++        const events = CalendarService.getEventsForDate(selectedDate);
+         if (JSON.stringify(events) === JSON.stringify(selectedDateEvents))
+             return;
+         selectedDateEvents = events;
