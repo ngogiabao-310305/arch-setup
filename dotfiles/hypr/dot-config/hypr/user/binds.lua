@@ -45,6 +45,19 @@ rebind("XF86Calculator", hl.dsp.exec_cmd("dms ipc call spotlight toggle"))
 rebind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("dms ipc call audio increment 1"), { locked = true, repeating = true })
 rebind("XF86AudioLowerVolume", hl.dsp.exec_cmd("dms ipc call audio decrement 1"), { locked = true, repeating = true })
 
+-- Use ordinary workspace switching when the wheel plugin is unavailable.
+rebind("SUPER + mouse_down", hl.dsp.focus({ workspace = "r+1" }))
+rebind("SUPER + mouse_up", hl.dsp.focus({ workspace = "r-1" }))
+hl.unbind("SUPER + CTRL + mouse_down")
+hl.unbind("SUPER + CTRL + mouse_up")
+
+rebind("SUPER + 0", hl.dsp.focus({ workspace = "10" }))
+for number = 1, 10 do
+    local key = tostring(number % 10)
+    rebind("SUPER + ALT + " .. key, hl.dsp.focus({ workspace = tostring(number + 10) }))
+end
+rebind("SUPER + ALT + G", hl.dsp.exec_cmd("~/.local/bin/hypr-go-to-workspace"), { description = "Go to a workspace by number" })
+
 hl.bind("SUPER + ALT + H", function()
     local window = hl.get_active_window()
     if not window or not window.workspace or not window.monitor then return end

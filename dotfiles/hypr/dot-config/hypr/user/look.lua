@@ -22,3 +22,9 @@ hl.layer_rule({ match = { namespace = "^(quickshell)$" }, blur = true, ignore_al
 -- hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
 hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 4 / 3 })
+
+-- Shared workspace release animation for touchpad and wheel.
+hl.curve("workspace_smooth", { type = "bezier", points = { { 0.24, 0.58 }, { 0.35, 1.0 } } })
+for _, leaf in ipairs({ "workspaces", "workspacesIn", "workspacesOut" }) do
+    hl.animation({ leaf = leaf, enabled = true, speed = 3.2, bezier = "workspace_smooth", style = "slide" })
+end

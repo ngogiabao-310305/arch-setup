@@ -255,6 +255,9 @@ if [[ ! -e "$dms_settings" ]]; then
 fi
 copy_if_absent "$REPO_DIR/templates/dms-plugin-settings.json" "$HOME/.config/dms/plugin_settings.json"
 
+run bash "$REPO_DIR/scripts/build-workspace-wheel.sh" ||
+    warn "Workspace wheel plugin could not be built. Use the standard wheel and launcher shortcuts."
+
 for v in gtk-3.0 gtk-4.0; do
     ini="$HOME/.config/$v/settings.ini"
     [[ -f "$ini" ]] || write_file "$ini" <<<"[Settings]"
@@ -349,6 +352,7 @@ Next steps
   1. Reboot:  reboot
   2. Select the Hyprland session on the login screen.
   3. Super + /       → show all keybindings
+     Super + Ctrl    → open the app launcher with the workspace wheel plugin
      Super + Space   → open the app launcher
      Super + ,       → open DMS settings
   4. Check security:  security-check

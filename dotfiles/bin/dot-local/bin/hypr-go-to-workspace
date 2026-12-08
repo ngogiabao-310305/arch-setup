@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+if ! selection=$(dms dmenu --prompt-only --disable-history -p 'Workspace' \
+    --placeholder 'Enter a workspace number, for example 21' </dev/null); then
+    exit 0
+fi
+
+if [[ "$selection" =~ ^[0-9]{1,10}$ ]]; then
+    workspace=$((10#$selection))
+    if (( workspace >= 1 && workspace <= 2147483647 )); then
+        exec hyprctl dispatch "hl.dsp.focus({ workspace = \"$workspace\" })"
+    fi
+fi
+
+dms notify --transient 'Workspace' 'Enter an integer from 1 to 2147483647.'
