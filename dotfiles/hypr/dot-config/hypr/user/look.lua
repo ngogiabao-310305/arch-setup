@@ -28,3 +28,8 @@ hl.curve("workspace_smooth", { type = "bezier", points = { { 0.24, 0.58 }, { 0.3
 for _, leaf in ipairs({ "workspaces", "workspacesIn", "workspacesOut" }) do
     hl.animation({ leaf = leaf, enabled = true, speed = 3.2, bezier = "workspace_smooth", style = "slide" })
 end
+
+-- Keep numbered workspaces available even while empty.
+for number = 1, 10 do
+    hl.workspace_rule({ workspace = tostring(number), persistent = true })
+end

@@ -20,9 +20,10 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr double DETENT_TRAVEL = 0.22;
-constexpr double RESPONSE_SECONDS = 0.040;
-constexpr double MAX_TRAVEL_PER_SECOND = 4.8;
+constexpr double FINE_TRAVEL = 0.145;
+constexpr double FAST_TRAVEL = 0.235;
+constexpr double DAMPING_RATE = 38.0;
+constexpr double MAX_TRAVEL_PER_SECOND = 5.6;
 constexpr double REST_DISTANCE = 0.0015;
 constexpr double MAX_PREVIEW = 0.998;
 
@@ -32,8 +33,12 @@ uint64_t session = 0;
 PHLMONITORREF swipeMonitor;
 double position = 0;
 double target = 0;
+double velocity = 0;
 int previewDirection = 0;
 Clock::time_point lastTick;
+Clock::time_point lastWheelInput;
+double wheelRate = 0;
+int wheelDirection = 0;
 constexpr unsigned SUPER_KEYS = 0b0011;
 constexpr unsigned CONTROL_KEYS = 0b1100;
 unsigned launcherKeys = 0;
@@ -120,7 +125,7 @@ void stopSwipe(bool settle) {
     const bool owns = ownsSwipe();
     session = 0;
     swipeMonitor.reset();
-    position = target = 0;
+    position = target = velocity = 0;
     previewDirection = 0;
     timer->updateTimeout(std::nullopt);
     if (!owns)
@@ -131,11 +136,28 @@ void stopSwipe(bool settle) {
         g_pUnifiedWorkspaceSwipe->cancel();
 }
 
-void continueSwipe(const PHLMONITOR& monitor, double remainder) {
+void continueSwipe(const PHLMONITOR& monitor, double remainder, double carriedVelocity = 0) {
     if (std::abs(remainder) > REST_DISTANCE && startSwipe(monitor)) {
         target = remainder;
+        velocity = carriedVelocity;
         timer->updateTimeout(1ms);
     }
+}
+
+double wheelTravel(double steps) {
+    const auto now = Clock::now();
+    const int direction = steps > 0 ? 1 : -1;
+    const double elapsed = std::chrono::duration<double>(now - lastWheelInput).count();
+    if (direction != wheelDirection || elapsed > 0.24)
+        wheelRate = 0;
+    else {
+        const double rate = std::abs(steps) / std::max(elapsed, 0.004);
+        wheelRate = std::lerp(wheelRate, std::min(rate, 48.0), 0.68);
+    }
+    lastWheelInput = now;
+    wheelDirection = direction;
+    const double pace = std::clamp((wheelRate - 4.0) / 12.0, 0.0, 1.0);
+    return steps * std::lerp(FINE_TRAVEL, FAST_TRAVEL, pace);
 }
 
 void tick() {
@@ -153,13 +175,22 @@ void tick() {
     const bool fullStep = !reverse && std::abs(target) >= 1.0 - REST_DISTANCE;
     const double goal = reverse ? 0 : std::clamp(target, -MAX_PREVIEW, MAX_PREVIEW);
     const double remaining = goal - position;
+    const double responseDistance = fullStep ? target - position : remaining;
+    if (velocity * remaining < 0)
+        velocity = 0;
+
+    // A critically damped response blends detents without overshooting the preview.
+    const double damping = std::exp(-DAMPING_RATE * seconds);
+    const double slope = velocity - DAMPING_RATE * responseDistance;
+    const double movement = responseDistance * (1.0 - damping) + slope * seconds * damping;
     const double travelLimit = MAX_TRAVEL_PER_SECOND * seconds;
-    // Time-based easing keeps the same motion when a timer or redraw runs late.
-    const double responseDistance = reverse ? remaining : target - position;
-    const double eased = responseDistance * -std::expm1(-seconds / RESPONSE_SECONDS);
-    const double step = std::min(std::abs(eased), travelLimit);
+    const double direction = std::copysign(1.0, remaining);
+    const double step = std::clamp(movement * direction, 0.0, travelLimit);
     const double next = std::abs(remaining) < REST_DISTANCE || step >= std::abs(remaining)
-                            ? goal : position + std::copysign(step, remaining);
+                            ? goal : position + step * direction;
+    velocity = next == goal && !fullStep
+                   ? 0 : std::clamp((velocity - DAMPING_RATE * slope * seconds) * damping,
+                                    -MAX_TRAVEL_PER_SECOND, MAX_TRAVEL_PER_SECOND);
 
     if (next != position) {
         position = next;
@@ -187,9 +218,10 @@ void tick() {
         const auto monitor = swipeMonitor.lock();
         const auto origin = monitor ? monitor->m_activeWorkspace : nullptr;
         const double remainder = target - std::copysign(1.0, target);
+        const double carriedVelocity = velocity;
         stopSwipe(true);
         if (monitor && monitor->m_activeWorkspace != origin)
-            continueSwipe(monitor, remainder);
+            continueSwipe(monitor, remainder, carriedVelocity);
     } else if (!fullStep && !superHeld() && (reached || (!reverse && sameDestination))) {
         stopSwipe(true);
     } else {
@@ -219,7 +251,7 @@ void onAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
 
     const bool wasAtRest = std::abs(position - target) < REST_DISTANCE;
     info.cancelled = true;
-    target += steps * DETENT_TRAVEL;
+    target += wheelTravel(steps);
     if (wasAtRest) {
         lastTick = Clock::now();
         timer->updateTimeout(1ms);
@@ -252,7 +284,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE) {
                 launcherBlocked = true;
         });
 
-    return {"workspace-wheel", "Interactive workspace swipe with Super and the mouse wheel", "Local", "1.4"};
+    return {"workspace-wheel", "Interactive workspace swipe with Super and the mouse wheel", "Local", "1.5"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
