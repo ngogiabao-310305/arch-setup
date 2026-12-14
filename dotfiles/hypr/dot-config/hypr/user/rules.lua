@@ -34,12 +34,20 @@ hl.window_rule({
 
 hl.window_rule({ name = "tor", match = { class = "^(Tor Browser)$" }, float = true })
 
--- The optional plugin must be rebuilt when Hyprland's ABI changes.
+-- Rebuild the window plugins when Hyprland's ABI changes.
 local native_frame = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/native-frame-current.so"
 local native_frame_file = io.open(native_frame, "rb")
 if native_frame_file then
     native_frame_file:close()
     hl.plugin.load(native_frame)
+
+    -- The inline minimize button uses the native frame handler.
+    local controls = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/inline-controls.so"
+    local controls_file = io.open(controls, "rb")
+    if controls_file then
+        controls_file:close()
+        hl.plugin.load(controls)
+    end
 end
 
 local window_zoom = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/window-wheel-zoom.so"

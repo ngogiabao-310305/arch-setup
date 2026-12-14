@@ -4,6 +4,7 @@ hyprland
 gcc
 pkgconf
 libei
+cairo
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
 qt5-wayland

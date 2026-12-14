@@ -258,6 +258,8 @@ copy_if_absent "$REPO_DIR/templates/dms-plugin-settings.json" "$HOME/.config/dms
 
 run bash "$REPO_DIR/scripts/build-workspace-wheel.sh" ||
     warn "Workspace wheel plugin could not be built. Use the standard wheel and launcher shortcuts."
+run bash "$REPO_DIR/scripts/build-native-frame.sh" ||
+    warn "Could not build the window controls. Run bash scripts/build-native-frame.sh to retry."
 run bash "$REPO_DIR/scripts/build-window-wheel-zoom.sh" ||
     warn "Window zoom plugin could not be built. Ctrl + Shift + scroll will be unavailable."
 

@@ -14,17 +14,55 @@ namespace {
 std::map<void*, CHyprSignalListener> requests;
 CHyprSignalListener opened, closed, specialOpened, activated;
 UP<SEventLoopDoLaterLock> pending;
-void restoreNativeFrame(PHLWINDOW window) {
-    if (window->metadata().appID() == "brave-browser") {
-        auto surface = window->backend().surface();
+
+// Chromium needs the final state after both halves of a fullscreen change.
+// Coalesce changes per window and cancel pending work on close or unload.
+struct PendingSync {
+    UP<SEventLoopDoLaterLock> sync, frame;
+};
+std::map<void*, PendingSync> syncs;
+CHyprSignalListener resized, floated;
+
+void syncMaximized(PHLWINDOW window) {
+    if (!window || !window->mapped()) return;
+    const auto& app = window->metadata().appID();
+    if (app != "brave-browser" && app != "Chatgpt") return;
+    auto& pendingSync = syncs[window.get()];
+    pendingSync.frame.reset();
+    pendingSync.sync = g_pEventLoopManager->doLaterLock([weak = PHLWINDOWREF(window)] {
+        const auto w = weak.lock();
+        if (!w || !w->mapped() || !w->backend().valid()) return;
+        const auto mode = Fullscreen::controller()->getFullscreenModes(w).client;
+        const bool maximized = mode == Fullscreen::FSMODE_MAXIMIZED;
+        if (w->backend().isX11()) {
+            w->backend().setMaximized(maximized);
+            // Flush XWayland's queued state change before the next button press.
+            w->backend().ping();
+            return;
+        }
+        auto surface = w->backend().surface();
         if (!surface) return;
         auto role = Hyprutils::Memory::dynamicPointerCast<CXDGSurfaceRole>(surface->m_role);
         if (!role) return;
         auto xdg = role->m_xdgSurface.lock();
-        if (xdg && xdg->m_toplevel) xdg->m_toplevel->setMaximized(true);
-    }
+        if (!xdg || !xdg->m_toplevel) return;
+        if (w->metadata().appID() != "brave-browser" || w->isFloating() ||
+            mode == Fullscreen::FSMODE_FULLSCREEN) {
+            xdg->m_toplevel->setMaximized(maximized);
+            return;
+        }
+        // Brave needs a state transition to complete a native button click.
+        // Reapply its borderless frame after the normal configure is sent.
+        xdg->m_toplevel->setMaximized(false);
+        syncs[w.get()].frame = g_pEventLoopManager->doLaterLock([weak, owner = xdg->m_self] {
+            auto win = weak.lock();
+            auto shell = owner.lock();
+            if (!win || !win->mapped() || !shell || !shell->m_toplevel || win->isFloating()) return;
+            if (Fullscreen::controller()->getFullscreenModes(win).client != Fullscreen::FSMODE_FULLSCREEN)
+                shell->m_toplevel->setMaximized(true);
+        });
+    });
 }
-
 
 // Each hidden window gets its own workspace. Encode the return address so
 // that a plugin reload cannot lose it. Never consume the user's scratchpad.
@@ -74,6 +112,7 @@ void scheduleRestore(PHLWINDOW w) {
 }
 
 void watch(PHLWINDOW w) {
+    syncMaximized(w);
     requests[w.get()] = w->backend().m_events.stateRequest.listen(
         [weak = PHLWINDOWREF(w)](Desktop::View::SBackendStateRequest request) {
             const auto win = weak.lock();
@@ -90,14 +129,16 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != __hyprland_api_get_client_hash())
         throw std::runtime_error("Hyprland version mismatch");
     opened = Event::bus()->m_events.window.openLate.listen([](PHLWINDOW w) { watch(w); });
-    closed = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) { requests.erase(w.get()); });
+    resized = Event::bus()->m_events.window.fullscreen.listen(syncMaximized);
+    floated = Event::bus()->m_events.window.floating.listen(syncMaximized);
+    closed = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) { syncs.erase(w.get()); requests.erase(w.get()); });
     activated = Event::bus()->m_events.window.active.listen([](PHLWINDOW w, Desktop::eFocusReason) { scheduleRestore(w); });
     specialOpened = Event::bus()->m_events.workspace.specialActive.listen([](PHLWORKSPACE ws, PHLMONITOR) {
         if (!ws || !ws->addressableName().starts_with(PREFIX)) return;
         for (auto& w : Desktop::windowState()->windows())
             if (w->m_workspace == ws && !returnAddress(w).empty()) { scheduleRestore(w); break; }
     });
-    for (auto& w : Desktop::windowState()->windows()) { watch(w); restoreNativeFrame(w); scheduleRestore(w); }
-    return {"window-minimize", "Minimize and restore individual windows", "Local", "2"};
+    for (auto& w : Desktop::windowState()->windows()) { watch(w); scheduleRestore(w); }
+    return {"window-minimize", "Minimize windows and sync Chromium maximize state", "Local", "3"};
 }
-APICALL EXPORT void PLUGIN_EXIT() { pending.reset(); specialOpened.reset(); activated.reset(); opened.reset(); closed.reset(); requests.clear(); }
+APICALL EXPORT void PLUGIN_EXIT() { floated.reset(); resized.reset(); syncs.clear(); pending.reset(); specialOpened.reset(); activated.reset(); opened.reset(); closed.reset(); requests.clear(); }
