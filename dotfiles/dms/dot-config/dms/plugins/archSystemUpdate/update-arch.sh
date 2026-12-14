@@ -45,6 +45,7 @@ else
 fi
 result=$?
 if (( result == 0 )); then
+    "$HOME/.local/bin/clean-paru-cache" --apply || echo "Could not clean the Paru cache." >&2
     printf '\nArch packages updated.\n'
 else
     printf '\nArch update failed with exit code %d. Review the output above.\n' "$result" >&2

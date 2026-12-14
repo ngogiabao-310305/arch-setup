@@ -45,11 +45,12 @@ stage=
 
 virt-install --connect "$uri" --name "$name" --memory 4096 --vcpus 2 \
     --cpu host-passthrough --osinfo debian12 \
-    --disk "path=$target,format=qcow2,bus=virtio" --network type=user,model=virtio \
+    --disk "path=$target,format=qcow2,bus=virtio,discard=unmap" --network type=user,model=virtio \
     --graphics spice,listen=none --video virtio \
     --channel unix,target.type=virtio,target.name=org.qemu.guest_agent.0 \
     --import --noautoconsole
 
 printf '%s\n' 'Open kali in virt-manager and set a new guest password.' \
     'Install and start qemu-guest-agent inside Kali if you want dashboard updates.' \
+    'Inside Kali, enable periodic disk trimming with sudo systemctl enable --now fstrim.timer' \
     'After first setup, shut down Kali normally and create a snapshot in virt-manager.'

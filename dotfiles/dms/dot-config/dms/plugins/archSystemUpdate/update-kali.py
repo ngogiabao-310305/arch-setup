@@ -115,6 +115,10 @@ def monitor_upgrade():
             previous = lines
         if not upgrade_in_progress(state):
             if state.get("SubState") == "exited" and state.get("ExecMainStatus") == "0":
+                try:
+                    guest("/usr/bin/apt-get", "clean", timeout=60)
+                except UpdateError as error:
+                    print(f"Could not clean the APT cache. {error}", file=sys.stderr)
                 print("\nKali Linux packages updated.")
                 return
             raise UpdateError(f"APT in Kali exited with status {state.get('ExecMainStatus', 'unknown')}.")

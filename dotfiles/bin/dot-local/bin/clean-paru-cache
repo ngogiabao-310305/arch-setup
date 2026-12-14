@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Keep two built AUR packages. Only prune known, downloadable source archives.
+set -euo pipefail
+mode=-d
+case ${1:-} in
+    --apply) mode=-r ;;
+    ''|--dry-run) ;;
+    *) exit 2 ;;
+esac
+if pgrep -x 'paru|makepkg|pacman' >/dev/null; then
+    echo 'Package manager busy. Skipping Paru cleanup.' >&2
+    exit 1
+fi
+for repo in "${XDG_CACHE_HOME:-$HOME/.cache}"/paru/clone/*; do
+    [[ -d "$repo/.git" && ! -L "$repo" && -f "$repo/PKGBUILD" ]] || continue
+    tracked=$(git -C "$repo" ls-files -- '*.pkg.tar.*')
+    [[ -z "$tracked" ]] || continue
+    if [[ "$mode" == -r ]]; then
+        paccache -rq -k2 -c "$repo"
+    else
+        paccache -d -k2 -c "$repo"
+    fi
+    compgen -G "$repo/*.pkg.tar.zst" >/dev/null || continue
+    case ${repo##*/} in
+        brave-bin) pattern='brave-bin-*-x86_64.zip' ;;
+        postman-bin) pattern='postman-*-linux-x86_64.tar.gz' ;;
+        visual-studio-code-bin) pattern='code_*_amd64.deb' ;;
+        onlyoffice-bin) pattern='onlyoffice-desktopeditors-x86_64-*.deb' ;;
+        wps-office) pattern='wps-office-*_amd64.deb' ;;
+        zalo-for-linux-bin) pattern='Zalo-*ZaDark-*-x86_64.AppImage' ;;
+        ocrmypdf) pattern='ocrmypdf-*.tar.gz' ;;
+        bibata-cursor-theme-bin) pattern='bibata-cursor-theme-*.tar.xz' ;;
+        topgrade) pattern='topgrade-*.tar.gz' ;;
+        *) continue ;;
+    esac
+    git -C "$repo" ls-files -z --others -- "$pattern" |
+    while IFS= read -r -d '' file; do
+        [[ "$file" != */* && -f "$repo/$file" && ! -L "$repo/$file" ]] || continue
+        if [[ "$mode" == -r ]]; then
+            unlink -- "$repo/$file"
+        else
+            du -h -- "$repo/$file"
+        fi
+    done
+done

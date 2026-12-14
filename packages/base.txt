@@ -30,3 +30,4 @@ man-pages
 reflector
 terminus-font
 pciutils
+pacman-contrib

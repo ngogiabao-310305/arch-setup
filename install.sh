@@ -234,13 +234,14 @@ mkdir /.snapshots
 mount /.snapshots
 chmod 750 /.snapshots
 snapper --no-dbus -c root set-config \
-    TIMELINE_CREATE=yes TIMELINE_LIMIT_HOURLY=3 TIMELINE_LIMIT_DAILY=5 \
+    TIMELINE_CREATE=yes TIMELINE_LIMIT_HOURLY=3 TIMELINE_LIMIT_DAILY=3 \
     TIMELINE_LIMIT_WEEKLY=2 TIMELINE_LIMIT_MONTHLY=0 TIMELINE_LIMIT_YEARLY=0 \
-    NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=5 ALLOW_GROUPS=wheel
+    NUMBER_LIMIT=8 NUMBER_LIMIT_IMPORTANT=5 ALLOW_GROUPS=wheel
 snapper --no-dbus -c root create -d "Fresh installation before post-install"
 
+printf "%s\n" "PACCACHE_ARGS=-k2" > /etc/conf.d/pacman-contrib
 systemctl enable NetworkManager systemd-timesyncd fstrim.timer \
-    snapper-timeline.timer snapper-cleanup.timer grub-btrfsd
+    paccache.timer snapper-timeline.timer snapper-cleanup.timer grub-btrfsd
 
 rm -f /root/chroot-setup.sh
 EOF

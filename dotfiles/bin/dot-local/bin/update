@@ -82,6 +82,7 @@ fi
 
 step "Clean the package cache, keeping two versions"
 sudo paccache -rk2 -q || echo "Could not clean the package cache." >&2
+"$HOME/.local/bin/clean-paru-cache" --apply || echo "Could not clean the Paru cache." >&2
 
 step "Check Arch Security Tracker with arch-audit"
 audit_status=0
