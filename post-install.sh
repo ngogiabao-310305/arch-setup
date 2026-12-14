@@ -188,9 +188,10 @@ camera_rule="$REPO_DIR/system/sudoers.d/20-camera"
 run sudo visudo -cqf "$camera_rule"
 run sudo install -m 440 "$camera_rule" /etc/sudoers.d/20-camera
 
+flatpak_apps=(org.mozilla.firefox org.kde.haruna com.super_productivity.SuperProductivity)
 if [[ $DRY_RUN == 1 ]] || command -v flatpak >/dev/null; then
     if run flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
-        for app in org.mozilla.firefox org.kde.haruna; do
+        for app in "${flatpak_apps[@]}"; do
             if ! flatpak --user info "$app" >/dev/null 2>&1; then
                 run flatpak --user install --noninteractive --assumeyes flathub "$app" ||
                     MISSING+=("Flatpak: $app")
@@ -200,7 +201,7 @@ if [[ $DRY_RUN == 1 ]] || command -v flatpak >/dev/null; then
         MISSING+=("Flatpak: Flathub")
     fi
 else
-    MISSING+=("Flatpak: org.mozilla.firefox and org.kde.haruna")
+    MISSING+=("${flatpak_apps[@]/#/Flatpak: }")
 fi
 
 # =============================================================================
@@ -280,10 +281,6 @@ fi
 run systemctl --user daemon-reload || warn "Could not reload user services."
 run systemctl --user add-wants hyprland-session.target dms.service ||
     warn "Could not link dms.service. In Hyprland, run: dms systemd enable"
-
-if command -v kclockd >/dev/null; then
-    run systemctl --user enable kclock-alarms.service
-fi
 
 run_sh "xdg-settings set default-web-browser brave-browser.desktop 2>/dev/null || true"
 run_sh "xdg-mime default org.kde.dolphin.desktop inode/directory 2>/dev/null || true"

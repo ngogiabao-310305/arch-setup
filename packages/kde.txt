@@ -10,4 +10,3 @@ breeze-gtk
 kde-gtk-config
 systemsettings
 sddm-kcm
-kclock

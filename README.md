@@ -56,7 +56,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 ### Match the desktop
 
 - Select **Hyprland** in the login screen. Select **Plasma** to troubleshoot a broken Hyprland configuration.
-- The desktop setup installs Firefox and Haruna from Flathub for your user account. Brave remains the default browser for web links.
+- The desktop setup installs Firefox, Haruna and Super Productivity from Flathub for your user account. Brave remains the default browser for web links.
 - Double-click a local image in Dolphin to open it in **Gwenview**. Use **Space** and **Backspace** to move through the folder. Videos open in **Haruna**, which builds a playlist from the other videos in the same folder.
 - The volume keys adjust the active speakers or headphones in one-percentage-point steps. New DMS configurations use the same step for scrolling. For an existing configuration, set **Volume step** to **1** in the DMS media player settings.
 - Open **Cursor Color** from the app launcher to preview and choose the Bibata Modern fill and outline colors. After the first color change, select **Bibata-Modern-Custom** under **Wallpaper & colors → Cursor → Theme** in DMS. Each later change updates that same theme. Some running apps may need to be reopened to pick up the new colors.
