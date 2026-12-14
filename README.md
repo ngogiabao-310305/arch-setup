@@ -61,6 +61,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 - The volume keys adjust the active speakers or headphones in one-percentage-point steps. New DMS configurations use the same step for scrolling. For an existing configuration, set **Volume step** to **1** in the DMS media player settings.
 - Open **Cursor Color** from the app launcher to preview and choose the Bibata Modern fill and outline colors. After the first color change, select **Bibata-Modern-Custom** under **Wallpaper & colors → Cursor → Theme** in DMS. Each later change updates that same theme. Some running apps may need to be reopened to pick up the new colors.
 - Hold **Super** and scroll to browse workspaces in either direction. Slow scrolling moves in shorter increments, while faster scrolling travels farther per turn. Workspaces **1–10** stay available while empty. If you pause between workspaces, the preview stays in place until you release **Super**. Desktop setup builds the wheel plugin, which was verified with Hyprland **0.57.2**. After a Hyprland upgrade, rebuild it with `bash scripts/build-workspace-wheel.sh` and sign in again. The basic wheel shortcut works without the plugin.
+- Hold **Ctrl + Shift** and scroll up over a tiled window to enlarge it or down to shrink it. Move the pointer to another tile while holding the keys to transfer the zoom level and return the previous window to its tile. Release either key at or above halfway to maximize the selected window, or below halfway to restore its original size. Desktop setup builds this plugin. After a Hyprland upgrade, run `bash scripts/build-window-wheel-zoom.sh` and sign in again.
 - DMS dashboard → **Updates** launches separate Arch and Kali update dialogs. Enable **System Updates** in DMS plugin settings if the tab is hidden.
 - The DMS overlay contains the reference layout, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
 - The overlay reads the Intel CPU package sensor directly when `coretemp` is available. The display samples once per second while a CPU widget is active and every two seconds in power-saver mode. Systems without a readable Intel package sensor use the standard DMS reading.
@@ -73,6 +74,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 | `Super + Ctrl` | App launcher on release, with the workspace wheel plugin |
 | `Super + Space` | App launcher with the standard keybindings |
 | `Super + scroll` / three-finger horizontal swipe | Browse workspaces |
+| `Ctrl + Shift + scroll` | Zoom the window under the pointer |
 | `Super + 1–9` / `Super + 0` | Jump to workspace 1–9 or 10 |
 | `Super + Alt + 1–9` / `Super + Alt + 0` | Jump to workspace 11–19 or 20 |
 | `Super + Alt + G` | Jump to a workspace by number |

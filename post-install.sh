@@ -258,6 +258,8 @@ copy_if_absent "$REPO_DIR/templates/dms-plugin-settings.json" "$HOME/.config/dms
 
 run bash "$REPO_DIR/scripts/build-workspace-wheel.sh" ||
     warn "Workspace wheel plugin could not be built. Use the standard wheel and launcher shortcuts."
+run bash "$REPO_DIR/scripts/build-window-wheel-zoom.sh" ||
+    warn "Window zoom plugin could not be built. Ctrl + Shift + scroll will be unavailable."
 
 for v in gtk-3.0 gtk-4.0; do
     ini="$HOME/.config/$v/settings.ini"

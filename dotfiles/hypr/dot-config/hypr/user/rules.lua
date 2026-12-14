@@ -41,3 +41,10 @@ if native_frame_file then
     native_frame_file:close()
     hl.plugin.load(native_frame)
 end
+
+local window_zoom = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/window-wheel-zoom.so"
+local window_zoom_file = io.open(window_zoom, "rb")
+if window_zoom_file then
+    window_zoom_file:close()
+    hl.plugin.load(window_zoom)
+end
