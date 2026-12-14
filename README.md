@@ -65,7 +65,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 - The DMS overlay contains the reference layout, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
 - The overlay reads the Intel CPU package sensor directly when `coretemp` is available. The display samples once per second while a CPU widget is active and every two seconds in power-saver mode. Systems without a readable Intel package sensor use the standard DMS reading.
 - Select `~/.config/dms/custom-palette.json` in DMS to use the reference dark and light colors. A fresh DMS configuration starts with the reference 80% battery charge limit. The hardware must support setting that threshold.
-- Run `bash scripts/build-native-frame.sh` to build the optional Brave and ChatGPT window-controls plugin against the installed Hyprland headers. Rebuild it after upgrading Hyprland.
+- Run `bash scripts/build-native-frame.sh` to build the optional minimize plugin, then sign in again. Apps that request minimization from a regular workspace get individual temporary workspaces. With the DMS overlay above, selecting a minimized window in the Dock returns it to its original workspace. The regular scratchpad stays separate. Rebuild the plugin after upgrading Hyprland.
 - Run `fcitx5-configtool` to configure the optional Bamboo input method. The repository is written in English.
 
 | Shortcut | Action |

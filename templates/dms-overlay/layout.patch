@@ -1576,3 +1576,20 @@
 -        if (currentDevice === deviceName) {
 +        if (deviceName === "leds:asus::camera" || currentDevice === deviceName) {
              return;
+--- a/Services/CompositorService.qml
++++ b/Services/CompositorService.qml
+@@ -266,6 +266,14 @@
+     function activateToplevel(toplevel) {
+         if (!toplevel)
+             return;
++        // Restore only windows parked by the local minimize plugin.
++        if (isHyprland && HyprlandService.luaConfigActive && specialWorkspaceName(toplevel).startsWith("wm-min-")) {
++            const address = hyprlandAddressFor(toplevel);
++            if (address) {
++                HyprlandService.focusWindow(address);
++                return;
++            }
++        }
+         closeNiriOverviewOnWindowFocus();
+         if (canMinimize(toplevel) && toplevel.minimized)
+             toplevel.minimized = false;
