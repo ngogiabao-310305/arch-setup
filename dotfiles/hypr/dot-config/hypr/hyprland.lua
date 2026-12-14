@@ -23,6 +23,7 @@ end)
 hl.config({
     input = {
         kb_layout = "us",
+        kb_options = "caps:instant", -- Toggle Caps Lock on key press.
         numlock_by_default = true,
         follow_mouse = 1,
         touchpad = {

@@ -1,0 +1,9 @@
+default partial modifier_keys
+xkb_symbols "instant" {
+    replace key <CAPS> {
+        type[Group1] = "ONE_LEVEL",
+        symbols[Group1] = [ Caps_Lock ],
+        actions[Group1] = [ LockMods(modifiers=Lock, unlockOnPress=true) ],
+        repeat = no
+    };
+};
