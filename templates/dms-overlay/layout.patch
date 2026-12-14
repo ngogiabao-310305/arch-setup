@@ -1552,3 +1552,27 @@
      Timer {
          id: primeTimer
          interval: 1000
+--- a/Services/BrightnessService.qml
++++ b/Services/BrightnessService.qml
+@@ -159,3 +159,5 @@
+         const newMaxCache = Object.assign({}, deviceMaxCache);
+-        devices = state.devices.map(d => {
++        // The ASUS camera indicator belongs to the privacy LED service.
++        const displayDevices = state.devices.filter(d => d.id !== "leds:asus::camera");
++        devices = displayDevices.map(d => {
+             const cachedMax = deviceMaxCache[d.id];
+@@ -181,3 +183,3 @@
+ 
+-        for (const device of state.devices) {
++        for (const device of displayDevices) {
+             const isExponential = SessionData.getBrightnessExponential(device.id);
+@@ -231,3 +233,3 @@
+         const actualDevice = device === "" ? getDefaultDevice() : (device || currentDevice || getDefaultDevice());
+-        if (!actualDevice) {
++        if (!actualDevice || actualDevice === "leds:asus::camera") {
+             log.warn("No device selected for brightness change");
+@@ -322,3 +324,3 @@
+     function setCurrentDevice(deviceName, saveToSession = false) {
+-        if (currentDevice === deviceName) {
++        if (deviceName === "leds:asus::camera" || currentDevice === deviceName) {
+             return;
