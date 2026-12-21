@@ -1492,7 +1492,21 @@
          selectedDateEvents = events;
 --- a/Services/DgopService.qml
 +++ b/Services/DgopService.qml
-@@ -49,7 +49,10 @@
+@@ -19,7 +19,12 @@
+ 
+     property int refCount: 0
+     readonly property bool powerSaver: pollingActive && PowerProfileWatcher.currentProfile === PowerProfile.PowerSaver
+-    property int updateInterval: powerSaver ? 6000 : 3000
++    property bool monitorVisible: false
++    readonly property int updateInterval: {
++        if (monitorVisible || hasModule("processes") || PowerProfileWatcher.currentProfile === PowerProfile.Performance)
++            return 1000;
++        return powerSaver ? 3000 : 2000;
++    }
+     property bool isUpdating: false
+     property bool pendingUpdate: false
+     property int subscriptionGeneration: 0
+@@ -49,7 +54,10 @@
  
      property real cpuUsage: 0
      property real cpuFrequency: 0
@@ -1504,7 +1518,7 @@
      property int cpuCores: 1
      property string cpuModel: ""
      property var perCoreCpuUsage: []
-@@ -710,7 +713,7 @@
+@@ -710,7 +718,7 @@
  
              cpuUsage = Math.round((cpu.usage || 0) * 10) / 10;
              cpuFrequency = Math.round(cpu.frequency || 0);
@@ -1513,7 +1527,42 @@
              cpuCores = cpu.count || 1;
              cpuModel = cpu.model || "";
              perCoreCpuUsage = cpu.coreUsage || [];
-@@ -1068,6 +1071,38 @@
+@@ -728,7 +736,7 @@
+                 cpuCursor = cpu.cursor;
+             }
+ 
+-            if (cpuSampleCount === 1) {
++            if (cpuSampleCount === 1 && updateInterval > 1000) {
+                 primeTimer.restart();
+             }
+         }
+@@ -738,13 +746,14 @@
+             const totalKB = mem.total || 0;
+             const availableKB = mem.available || 0;
+             const freeKB = mem.free || 0;
+-            const usedKB = mem.used !== undefined ? mem.used : (totalKB - availableKB);
++            // Match free(1) when MemAvailable is supplied by the backend.
++            const usedKB = Number.isFinite(mem.available) ? totalKB - availableKB : (mem.used ?? 0);
+ 
+             totalMemoryMB = Math.round(totalKB / 1024);
+             availableMemoryMB = Math.round(availableKB / 1024);
+             freeMemoryMB = Math.round(freeKB / 1024);
+             usedMemoryMB = Math.round(usedKB / 1024);
+-            const rawMemUsage = mem.usedPercent !== undefined ? mem.usedPercent : (totalKB > 0 ? ((totalKB - availableKB) / totalKB) * 100 : 0);
++            const rawMemUsage = totalKB > 0 ? usedKB / totalKB * 100 : 0;
+             memoryUsage = Math.round(rawMemUsage * 10) / 10;
+ 
+             totalMemoryKB = totalKB;
+@@ -753,7 +762,7 @@
+             usedSwapKB = (mem.swaptotal || 0) - (mem.swapfree || 0);
+ 
+             memoryHistory = Format.addToHistory(memoryHistory, memoryUsage, historySize);
+-            memoryInfo = mem;
++            memoryInfo = Object.assign({}, mem, { used: usedKB, usedPercent: rawMemUsage });
+             historyChanged = true;
+             pushDeviceHistory(history, "memory", [
+                 {
+@@ -1068,6 +1077,38 @@
          processes = sorted.slice(0, processLimit);
      }
  
@@ -1593,3 +1642,231 @@
          closeNiriOverviewOnWindowFocus();
          if (canMinimize(toplevel) && toplevel.minimized)
              toplevel.minimized = false;
+--- a/Common/settings/SettingsSpec.js
++++ b/Common/settings/SettingsSpec.js
+@@ -1681,7 +1681,7 @@
+                 visible: true,
+                 popupGapsAuto: true,
+                 popupGapsManual: 4,
+-                maximizeDetection: true,
++                maximizeDetection: false,
+                 useOverlayLayer: false,
+                 hideOnFullscreen: false,
+                 scrollEnabled: true,
+--- a/Modals/ProcessListModal.qml
++++ b/Modals/ProcessListModal.qml
+@@ -93,6 +93,12 @@
+     Ref {
+         service: DriveService
+         active: processListModal.visible
++    }
++
++    Binding {
++        target: DgopService
++        property: "monitorVisible"
++        value: processListModal.visible
+     }
+ 
+     onClosed: hide()
+--- a/Modules/DBar/Widgets/CpuMonitor.qml
++++ b/Modules/DBar/Widgets/CpuMonitor.qml
+@@ -13,8 +13,8 @@
+     level: usage
+     warnLevel: 60
+     dangerLevel: 80
+-    verticalText: usage ? usage.toFixed(0) : "--"
+-    horizontalText: usage ? usage.toFixed(0) + "%" : "--%"
++    verticalText: DgopService.cpuSampleCount > 0 ? usage.toFixed(0) : "--"
++    horizontalText: DgopService.cpuSampleCount > 0 ? usage.toFixed(0) + "%" : "--%"
+     reserveText: "100%"
+     sortKey: "cpu"
+     onActivated: cpuClicked()
+--- a/Modules/DBar/Widgets/RamMonitor.qml
++++ b/Modules/DBar/Widgets/RamMonitor.qml
+@@ -19,10 +19,10 @@
+     level: usage
+     warnLevel: 75
+     dangerLevel: 90
+-    verticalText: usage ? usedText : "--"
++    verticalText: DgopService.totalMemoryKB > 0 ? usedText : "--"
+     verticalSecondaryText: swapShown ? swapUsage.toFixed(0) : ""
+     horizontalText: {
+-        if (!usage)
++        if (DgopService.totalMemoryKB <= 0)
+             return showInGb ? "-- GB" : "--%";
+         const base = showInGb ? usedText + " GB" : usedText + "%";
+         return swapShown ? base + " · " + swapUsage.toFixed(0) + "%" : base;
+--- a/Modules/Lock/LockScreenBackground.qml
++++ b/Modules/Lock/LockScreenBackground.qml
+@@ -12,6 +12,11 @@
+     id: root
+     property string screenName: ""
+     property bool asynchronous: false
++    property bool wallpaperOnly: false
++    property real effectStrength: wallpaperOnly ? 0 : 1
++    Behavior on effectStrength {
++        NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
++    }
+     readonly property bool hasCustomWallpaper: SettingsData.lockScreenWallpaperPath !== ""
+ 
+     function encodeFileUrl(path) {
+@@ -40,7 +45,7 @@
+ 
+         sourceComponent: DBackdrop {
+             screenName: root.screenName
+-            blur: Theme.lockScreenBlur
++            blur: Theme.lockScreenBlur * root.effectStrength
+             blurMax: Theme.lockScreenBlurMax
+         }
+     }
+@@ -73,7 +78,7 @@
+         layer.effect: MultiEffect {
+             autoPaddingEnabled: false
+             blurEnabled: true
+-            blur: Theme.lockScreenBlur
++            blur: Theme.lockScreenBlur * root.effectStrength
+             blurMax: Theme.lockScreenBlurMax
+             blurMultiplier: 1
+         }
+@@ -148,6 +153,6 @@
+     Rectangle {
+         anchors.fill: parent
+         color: Theme.screenOffColor
+-        opacity: Theme.lockScreenScrimAlpha
++        opacity: Theme.lockScreenScrimAlpha * root.effectStrength
+     }
+ }
+--- a/Modules/Lock/LockScreenContent.qml
++++ b/Modules/Lock/LockScreenContent.qml
+@@ -14,10 +14,23 @@
+ 
+     property string passwordBuffer: ""
+     property bool inputRevealed: false
++    readonly property bool wallpaperOnly: !demoMode && !inputRevealed
+     signal inputRevealRequested(bool revealed)
+ 
+     function setInputRevealed(revealed) {
+         inputRevealRequested(revealed);
++    }
++
++    function dismissControls() {
++        if (demoMode || unlocking || pam?.authBusy || pam?.u2fPending || pam?.awaitingUserInput)
++            return;
++        passwordEdited("");
++        setInputRevealed(false);
++    }
++
++    onWallpaperOnlyChanged: {
++        if (!demoMode && !unlocking)
++            Qt.callLater(root.focusPasswordField);
+     }
+     property bool demoMode: false
+     property bool greeterPreview: false
+@@ -48,9 +61,12 @@
+     }
+ 
+     function focusPasswordField() {
+-        if (demoMode)
+-            return;
+-        authWidget?.focusPasswordField();
++        if (demoMode || !enabled || powerMenu.isVisible || switchUserPicker.shouldBeVisible)
++            return;
++        if (wallpaperOnly)
++            wallpaperTap.forceActiveFocus();
++        else
++            authWidget?.focusPasswordField();
+     }
+ 
+     function showPowerMenu() {
+@@ -141,9 +157,35 @@
+         id: background
+         anchors.fill: parent
+         screenName: root.screenName
++        wallpaperOnly: root.wallpaperOnly
++    }
++
++    // Sit behind the widgets so their buttons and text input keep normal clicks.
++    MouseArea {
++        id: wallpaperTap
++        anchors.fill: parent
++        enabled: !root.demoMode && !root.unlocking && !powerMenu.isVisible && !switchUserPicker.shouldBeVisible
++        focus: root.wallpaperOnly
++        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
++        onClicked: mouse => {
++            if (root.wallpaperOnly)
++                root.setInputRevealed(true);
++            else if (!widgetLayer.childAt(mouse.x, mouse.y)?.widgetType)
++                root.dismissControls();
++        }
+     }
+ 
+     Keys.onPressed: event => {
++        if (root.wallpaperOnly && wallpaperTap.enabled) {
++            event.accepted = true;
++            root.setInputRevealed(true);
++            return;
++        }
++        if (!root.demoMode && event.key === Qt.Key_Escape && wallpaperTap.enabled) {
++            root.dismissControls();
++            event.accepted = true;
++            return;
++        }
+         if (widgetLayer.handleKey(event)) {
+             event.accepted = true;
+             return;
+@@ -157,7 +199,13 @@
+     WidgetEditLayer {
+         id: widgetLayer
+         anchors.fill: parent
+-        focus: true
++        // Keep the widgets loaded so the password field is ready on the first click.
++        enabled: !root.wallpaperOnly
++        focus: !root.wallpaperOnly
++        opacity: root.wallpaperOnly ? 0 : 1
++        Behavior on opacity {
++            NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
++        }
+         screenName: root.screenName
+         lockScreen: true
+         greeter: root.greeterPreview
+@@ -217,6 +265,19 @@
+         }
+     }
+ 
++    Shortcut {
++        sequence: "Meta+X"
++        context: Qt.WindowShortcut
++        autoRepeat: false
++        enabled: root.enabled && !root.demoMode && !root.unlocking && !!root.sessionLock
++        onActivated: {
++            if (powerMenu.isVisible)
++                powerMenu.hide();
++            else
++                root.showPowerMenu();
++        }
++    }
++
+     LockPowerMenu {
+         id: powerMenu
+         expressive: true
+--- a/Modules/Lock/Widgets/LockAuthWidget.qml
++++ b/Modules/Lock/Widgets/LockAuthWidget.qml
+@@ -76,9 +76,17 @@
+     }
+ 
+     function focusPasswordField() {
+-        if (demoMode)
++        if (demoMode || lockHost?.wallpaperOnly)
+             return;
+         passwordField.forceActiveFocus();
++    }
++
++    onInputRevealedChanged: {
++        if (!inputRevealed && !demoMode) {
++            passwordBox.showPassword = false;
++            if (keyboardController.isKeyboardActive)
++                keyboardController.hide();
++        }
+     }
+ 
+     function currentAuthFeedbackText() {

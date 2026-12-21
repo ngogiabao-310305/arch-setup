@@ -15,6 +15,8 @@ from tempfile import TemporaryDirectory
 CDLL("libgtk4-layer-shell.so.0")
 
 import gi
+gi.require_foreign("cairo")
+import cairo
 
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
@@ -93,7 +95,7 @@ def capture_stylesheet():
     return ("\n".join(variables) + STYLE).encode()
 
 
-def cursor_position():
+def hypr_query(request):
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     instance = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
     if not runtime or not instance:
@@ -103,12 +105,16 @@ def cursor_position():
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as ipc:
             ipc.settimeout(0.05)
             ipc.connect(str(socket_path))
-            ipc.sendall(b"j/cursorpos")
+            ipc.sendall(request)
             with ipc.makefile("rb") as response:
-                cursor = json.load(response)
-        return cursor["x"], cursor["y"]
+                return json.load(response)
     except (OSError, ValueError, TypeError, KeyError):
         return None
+
+
+def cursor_position():
+    cursor = hypr_query(b"j/cursorpos")
+    return (cursor["x"], cursor["y"]) if cursor else None
 
 
 def load_position():
@@ -122,6 +128,113 @@ def load_position():
 def notify(title, message=""):
     Gio.Subprocess.new(["notify-send", "-a", tr("Capture and record"), title, message],
                        Gio.SubprocessFlags.NONE)
+
+
+class RecordingArea(Gtk.Window):
+    """Keep a live region preview below the draggable capture toolbar."""
+
+    def __init__(self, monitor, changed):
+        super().__init__(decorated=False)
+        self.changed = changed
+        self.rect = None
+        self.frame_only = False
+        self.paused = False
+        self.bounds = monitor.get_geometry()
+        Gtk4LayerShell.init_for_window(self)
+        Gtk4LayerShell.set_namespace(self, "hypr-record-area")
+        Gtk4LayerShell.set_monitor(self, monitor)
+        Gtk4LayerShell.set_layer(self, Gtk4LayerShell.Layer.TOP)
+        Gtk4LayerShell.set_keyboard_mode(self, Gtk4LayerShell.KeyboardMode.NONE)
+        Gtk4LayerShell.set_exclusive_zone(self, -1)
+        for edge in (TOP, RIGHT, Gtk4LayerShell.Edge.BOTTOM, Gtk4LayerShell.Edge.LEFT):
+            Gtk4LayerShell.set_anchor(self, edge, True)
+        canvas = Gtk.DrawingArea()
+        canvas.set_draw_func(self.draw_region)
+        canvas.set_cursor_from_name("crosshair")
+        self.set_child(canvas)
+        drag = Gtk.GestureDrag()
+        drag.set_button(Gdk.BUTTON_PRIMARY)
+        drag.connect("drag-begin", self.begin)
+        drag.connect("drag-update", self.resize_region)
+        drag.connect("drag-end", self.finish)
+        canvas.add_controller(drag)
+
+    def begin(self, gesture, x, y):
+        self.origin = round(x), round(y)
+        self.rect = None
+        self.changed(None)
+        self.get_child().queue_draw()
+
+    def resize_region(self, gesture, dx, dy):
+        x, y = self.origin
+        end_x = max(0, min(self.get_width(), round(x + dx)))
+        end_y = max(0, min(self.get_height(), round(y + dy)))
+        # Use even dimensions for the recorder's 4:2:0 encoder.
+        w, h = abs(end_x - x) & ~1, abs(end_y - y) & ~1
+        self.rect = (min(x, end_x), min(y, end_y), w, h) if w and h else None
+        self.get_child().queue_draw()
+
+    def finish(self, gesture, dx, dy):
+        self.resize_region(gesture, dx, dy)
+        if self.rect:
+            x, y, w, h = self.rect
+            self.changed((x + self.bounds.x, y + self.bounds.y, w, h))
+
+    def full_screen(self):
+        self.begin(None, 0, 0)
+        self.finish(None, self.get_width(), self.get_height())
+
+    def set_frame_only(self, enabled):
+        # Keep the existing layer mapped so no entry animation crosses the crop.
+        self.frame_only = enabled
+        self.paused = False
+        self.get_surface().set_input_region(cairo.Region() if enabled else None)
+        self.get_child().queue_draw()
+
+    def set_paused(self, paused):
+        if self.paused != paused:
+            self.paused = paused
+            self.get_child().queue_draw()
+
+    def draw_region(self, canvas, cr, width, height):
+        if self.frame_only:
+            x, y, w, h = self.rect
+            # Both rings are entirely outside the encoded pixels.
+            cr.set_antialias(cairo.ANTIALIAS_NONE)
+            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+            cr.rectangle(x - 4, y - 4, w + 8, h + 8)
+            cr.rectangle(x, y, w, h)
+            cr.set_source_rgba(0.06, 0.07, 0.09, 0.9)
+            cr.fill()
+            cr.rectangle(x - 3, y - 3, w + 6, h + 6)
+            cr.rectangle(x, y, w, h)
+            color = (1, 0.73, 0.1) if self.paused else (1, 0.18, 0.24)
+            cr.set_source_rgb(*color)
+            cr.fill()
+            return
+        cr.set_source_rgba(0, 0, 0, 0.38)
+        cr.paint()
+        if not self.rect:
+            return
+        x, y, w, h = self.rect
+        cr.rectangle(x, y, w, h)
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.fill_preserve()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        cr.set_source_rgb(0.3, 0.8, 1)
+        cr.set_line_width(2)
+        cr.stroke()
+        label = f"{w} × {h} px"
+        cr.set_font_size(14)
+        size = cr.text_extents(label).width + 20
+        left = min(x, width - size)
+        top = y - 30 if y >= 30 else min(y + h + 4, height - 26)
+        cr.rectangle(left, top, size, 26)
+        cr.set_source_rgba(0.04, 0.07, 0.12, 0.9)
+        cr.fill()
+        cr.move_to(left + 10, top + 18)
+        cr.set_source_rgb(1, 1, 1)
+        cr.show_text(label)
 
 
 class CaptureMenu(Gtk.Application):
@@ -141,7 +254,11 @@ class CaptureMenu(Gtk.Application):
         self.replay_stopping = False
         self.recorder_timer = 0
         self.cancelled_start = False
-        self.selecting = False
+        self.selector = None
+        self.selection_timer = 0
+        self.record_mode = False
+        self.area = None
+        self.region = None
         self.recorder = None
         self.runtime = None
         self.output = None
@@ -186,6 +303,8 @@ class CaptureMenu(Gtk.Application):
         self.drag_handle.set_tooltip_text(tr("Drag to move"))
         self.capture.set_label(tr("Capture"))
         self.record.set_label(tr("Record screen"))
+        self.full.set_label(tr("Full screen"))
+        self.start.set_label(tr("Start"))
         self.cancel.set_label(tr("Cancel"))
         self.save.set_label(tr("Save"))
         self.update_controls()
@@ -203,9 +322,11 @@ class CaptureMenu(Gtk.Application):
         elif options.contains("save-replay"):
             self.save_replay()
         elif options.contains("toggle-recording"):
-            if self.state == "idle" and not self.selecting:
+            if self.state == "idle":
+                self.stop_selection()
+                self.record_mode = True
                 self.open_menu()
-                self.start_recording()
+                self.start_recording(full=True)
             elif self.state == "starting":
                 self.cancel_start()
             elif self.state in ("recording", "paused"):
@@ -215,10 +336,14 @@ class CaptureMenu(Gtk.Application):
         return 0
 
     def do_activate(self):
-        if self.selecting:
-            return
-        if self.window and self.window.get_visible():
+        if self.selection_timer:
+            self.stop_selection()
+        elif self.window and self.window.get_visible():
             self.window.close()
+        elif self.selector:
+            self.stop_selection()
+        elif self.state == "idle":
+            self.take_screenshot()
         else:
             self.open_menu()
 
@@ -260,16 +385,17 @@ class CaptureMenu(Gtk.Application):
             self.status.add_css_class("status")
             panel.append(self.status)
             self.capture = self.add_button(panel, tr("Capture"), self.take_screenshot)
-            self.record = self.add_button(panel, tr("Record screen"), self.start_recording)
+            self.record = self.add_button(panel, tr("Record screen"), self.choose_recording)
+            self.full = self.add_button(panel, tr("Full screen"), lambda: self.area.full_screen())
+            self.start = self.add_button(panel, tr("Start"), self.start_recording)
             self.cancel = self.add_button(panel, tr("Cancel"), self.cancel_or_close)
             self.pause = self.add_button(panel, tr("Pause"), self.change_pause)
             self.save = self.add_button(panel, tr("Save"), self.save_recording)
-            self.capture.add_css_class("primary")
             self.save.add_css_class("primary")
         self.update_language()
         self.window.present()
         if self.state == "idle":
-            self.capture.grab_focus()
+            (self.start if self.record_mode else self.capture).grab_focus()
 
     def clamp_after_map(self, window):
         window.add_tick_callback(self.fit_panel)
@@ -333,6 +459,7 @@ class CaptureMenu(Gtk.Application):
         if self.state != "idle":
             window.hide()
             return True
+        self.stop_selection()
         self.window = None
         return False
 
@@ -346,8 +473,16 @@ class CaptureMenu(Gtk.Application):
         idle = self.state == "idle"
         can_control = self.state in ("recording", "paused") and not self.changing_pause
         paused = self.state == "paused"
+        if self.area and self.area.frame_only and self.state in ("recording", "paused"):
+            self.area.set_paused(paused)
         for button in (self.capture, self.record):
             button.set_visible(idle)
+        self.start.set_visible(idle and self.record_mode)
+        self.full.set_visible(idle and self.area is not None)
+        self.start.set_sensitive(self.region is not None)
+        active, other = (self.record, self.capture) if self.record_mode else (self.capture, self.record)
+        active.add_css_class("primary")
+        other.remove_css_class("primary")
         self.cancel.set_visible(idle or self.state == "starting")
         for button in (self.pause, self.save):
             button.set_visible(not idle and self.state != "starting")
@@ -358,29 +493,104 @@ class CaptureMenu(Gtk.Application):
             "idle": "", "starting": tr("Starting…"), "recording": "● " + tr("Recording"),
             "paused": tr("Paused"), "saving": tr("Saving…"),
         }[self.state])
-        keyboard_mode = (Gtk4LayerShell.KeyboardMode.ON_DEMAND if idle or self.state == "starting"
-                         else Gtk4LayerShell.KeyboardMode.NONE)
+        keyboard_mode = Gtk4LayerShell.KeyboardMode.NONE
+        if idle and not self.selector:
+            keyboard_mode = Gtk4LayerShell.KeyboardMode.EXCLUSIVE
+        elif self.state == "starting":
+            keyboard_mode = Gtk4LayerShell.KeyboardMode.ON_DEMAND
         Gtk4LayerShell.set_keyboard_mode(self.window, keyboard_mode)
 
+    def choose_recording(self):
+        self.stop_selection()
+        self.record_mode = True
+        monitor = self.window.get_display().get_monitor_at_surface(self.window.get_surface())
+        self.area = RecordingArea(monitor, self.region_changed)
+        self.area.present()
+        self.update_controls()
+
+    def region_changed(self, rect):
+        self.region = rect
+        self.start.set_sensitive(rect is not None)
+        if rect:
+            self.start.grab_focus()
+
+    def keep_controls_outside(self):
+        x, y, w, h = self.area.rect
+        sw, sh = self.area.get_width(), self.area.get_height()
+        pw, ph = self.window.get_width(), self.window.get_height()
+        right, top = self.panel_position
+        if sw - right <= x or sw - right - pw >= x + w or top + ph <= y or top >= y + h:
+            return
+        if y >= ph + 8:
+            self.place_panel(right, y - ph - 8)
+        elif sh - y - h >= ph + 8:
+            self.place_panel(right, y + h + 8)
+        elif x >= pw + 8:
+            self.place_panel(sw - x + 8, top)
+        elif sw - x - w >= pw + 8:
+            self.place_panel(0, top)
+
+    def stop_selection(self):
+        if self.area:
+            self.area.destroy()
+            self.area = None
+            self.region = None
+        if self.selection_timer:
+            GLib.source_remove(self.selection_timer)
+            self.selection_timer = 0
+            self.release()
+        if self.selector:
+            selector, self.selector = self.selector, None
+            selector.send_signal(signal.SIGTERM)
+
     def take_screenshot(self):
-        self.selecting = True
+        if self.selector or self.selection_timer or self.state != "idle":
+            return
+        self.stop_selection()
+        self.record_mode = False
+        # Let DMS freeze the screen before mapping the toolbar above the selector.
         self.hold()
-        self.window.close()
-        # Give the compositor time to remove the menu before opening the selector.
-        GLib.timeout_add(120, self.start_selection)
+        if self.window:
+            self.window.destroy()
+            self.window = None
+            self.selection_timer = GLib.timeout_add(120, self.start_selection)
+        else:
+            self.start_selection()
 
     def start_selection(self):
+        self.selection_timer = 0
         try:
-            selector = Gio.Subprocess.new(["dms", "screenshot", "--no-confirm"],
-                                          Gio.SubprocessFlags.STDOUT_SILENCE)
-            selector.wait_async(None, self.selection_finished)
+            self.selector = Gio.Subprocess.new(["dms", "screenshot", "--no-confirm", "--reset"],
+                                               Gio.SubprocessFlags.STDOUT_SILENCE)
         except GLib.Error as error:
             notify(tr("Could not open the screenshot selector"), error.message)
-            self.selection_finished()
+            self.open_menu()
+            self.release()
+            return GLib.SOURCE_REMOVE
+        self.selector.wait_async(None, self.selection_finished)
+        GLib.timeout_add(25, self.show_when_ready, self.selector, GLib.get_monotonic_time() + 800000)
         return GLib.SOURCE_REMOVE
 
-    def selection_finished(self, *_args):
-        self.selecting = False
+    def show_when_ready(self, selector, deadline):
+        if selector is not self.selector:
+            return GLib.SOURCE_REMOVE
+        layers = hypr_query(b"j/layers") or {}
+        ready = any(layer.get("namespace") == "dms-screenshot"
+                    and str(layer.get("pid")) == selector.get_identifier()
+                    for monitor in layers.values()
+                    for layer in monitor.get("levels", {}).get("3", []))
+        if not ready and GLib.get_monotonic_time() < deadline:
+            return GLib.SOURCE_CONTINUE
+        self.open_menu()
+        return GLib.SOURCE_REMOVE
+
+    def selection_finished(self, selector, result):
+        selector.wait_finish(result)
+        if selector is self.selector:
+            self.selector = None
+            if self.window:
+                self.window.destroy()
+                self.window = None
         self.release()
 
     @staticmethod
@@ -392,29 +602,56 @@ class CaptureMenu(Gtk.Application):
             raise ValueError(tr("Hyprland has no focused display."))
         return monitor
 
-    def start_recording(self):
+    def start_recording(self, full=False):
+        if self.state != "idle" or (not full and self.region is None):
+            return
+        self.state = "starting"
+        self.cancelled_start = False
+        self.update_controls()
+        if self.area:
+            if not full:
+                self.keep_controls_outside()
+                self.area.set_frame_only(True)
+            else:
+                self.area.hide()
+            # Let the compositor remove selection shading before the first frame.
+            self.recorder_timer = GLib.timeout_add(260, self.launch_recorder, full)
+        else:
+            self.launch_recorder(full)
+
+    def launch_recorder(self, full):
+        self.recorder_timer = 0
         try:
-            monitor = self.focused_monitor()
+            if full:
+                source = ["-w", self.focused_monitor()]
+            else:
+                x, y, w, h = self.region
+                source = ["-w", "region", "-region", f"{w}x{h}+{x}+{y}"]
             folder = Path.home() / "Videos" / "Recordings"
             folder.mkdir(parents=True, exist_ok=True)
             self.output = folder / datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f.mp4")
             self.runtime = TemporaryDirectory(prefix="hypr-capture-", dir=GLib.get_user_runtime_dir())
             self.socket = Path(self.runtime.name) / "gsr.sock"
             self.recorder = Gio.Subprocess.new(
-                ["gpu-screen-recorder", "-w", monitor, "-f", "60", "-a", "default_output",
+                ["gpu-screen-recorder", *source, "-f", "60", "-a", "default_output",
                  "-o", str(self.output), "-ipc", str(self.socket)],
                 Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
         except (GLib.Error, OSError, ValueError, subprocess.SubprocessError) as error:
             self.clear_runtime()
+            self.state = "idle"
+            if self.area:
+                self.area.present()
+                self.area.set_frame_only(False)
+            self.update_controls()
             notify(tr("Could not start recording"), str(error))
-            return
+            return GLib.SOURCE_REMOVE
 
-        self.state = "starting"
-        self.cancelled_start = False
-        self.update_controls()
+        if full:
+            self.stop_selection()
         self.recorder.communicate_utf8_async(None, None, self.recording_finished)
         GLib.timeout_add(80, self.wait_for_recorder)
         self.recorder_timer = GLib.timeout_add_seconds(12, self.recording_start_timeout)
+        return GLib.SOURCE_REMOVE
 
     def hide_start_timer(self):
         if self.recorder_timer:
@@ -430,7 +667,12 @@ class CaptureMenu(Gtk.Application):
     def cancel_start(self):
         if self.state == "starting" and not self.cancelled_start:
             self.cancelled_start = True
-            self.recorder.force_exit()
+            if self.recorder:
+                self.recorder.force_exit()
+            else:
+                self.hide_start_timer()
+                self.state = "idle"
+                self.window.close()
 
     def recording_start_timeout(self):
         self.recorder_timer = 0
@@ -518,6 +760,7 @@ class CaptureMenu(Gtk.Application):
             if not self.cancelled_start:
                 notify(tr("Could not save the recording"), str(error))
         finally:
+            self.stop_selection()
             self.clear_runtime()
             self.recorder = None
             self.changing_pause = False

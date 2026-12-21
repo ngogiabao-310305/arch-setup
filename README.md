@@ -64,6 +64,8 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 - Hold **Ctrl + Shift** and scroll up over a tiled window to enlarge it or down to shrink it. Move the pointer to another tile while holding the keys to transfer the zoom level and return the previous window to its tile. Release either key at or above halfway to maximize the selected window, or below halfway to restore its original size. Desktop setup builds this plugin. After a Hyprland upgrade, run `bash scripts/build-window-wheel-zoom.sh` and sign in again.
 - DMS dashboard → **Updates** launches separate Arch and Kali update dialogs. Enable **System Updates** in DMS plugin settings if the tab is hidden.
 - The DMS overlay contains the reference layout, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
+- With the overlay, the lock screen starts with just the wallpaper. Click or press a key to reveal the widgets and password field. The first key only reveals the field. Clicking empty space clears the entry and hides the widgets. Use `Super + X` for power options while locked.
+- CPU and memory usage refresh every 3 seconds in Power Saver, 2 seconds in Balanced and 1 second in Performance or while the monitor is open. Memory use follows Linux `MemTotal - MemAvailable`. The default bar keeps its rounded corners when windows are maximized. For an existing bar, turn off **Maximize detection** in DMS.
 - The overlay reads the Intel CPU package sensor directly when `coretemp` is available. The display samples once per second while a CPU widget is active and every two seconds in power-saver mode. Systems without a readable Intel package sensor use the standard DMS reading.
 - Select `~/.config/dms/custom-palette.json` in DMS to use the reference dark and light colors. A fresh DMS configuration starts with the reference 80% battery charge limit. The hardware must support setting that threshold.
 - Desktop setup builds two window control plugins. They keep the maximize and restore buttons in sync in Brave and ChatGPT and add Brave-style minimize, maximize and close buttons when a narrow tile clips the title bar. Right-click the added controls to see what is underneath until the pointer moves away. After upgrading Hyprland, run `bash scripts/build-native-frame.sh` and sign in again.
@@ -84,9 +86,11 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 | `Super + E` | Dolphin |
 | `Super + T` | Ghostty |
 | `Super + L` | Lock the session |
-| `Super + Shift + S` | Screen capture and recording panel |
+| `Super + Shift + S` | Drag to capture immediately, or choose **Record screen**, select an area or **Full screen**, then press **Start** |
 | `Super + Alt + R` | Toggle screen recording |
 | `Super + Alt + P` / `Super + Alt + S` | Toggle replay and save the recent clip |
+
+For a region recording, the border sits outside the video. Red means recording and amber means paused. Choose **Capture** before starting to switch back to screenshots.
 
 ## Maintain the system
 
