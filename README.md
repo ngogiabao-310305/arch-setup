@@ -94,6 +94,8 @@ For a region recording, the border sits outside the video. Red means recording a
 
 ## Maintain the system
 
+Fresh installs schedule Pacman cache cleanup for Tuesday at midnight local time, after Monday updates. The timer keeps the two most recent versions of each package. Systemd can delay the run by up to an hour and catches up after a missed run. Check the next run with `systemctl list-timers paccache.timer`.
+
 | Command | Use |
 | --- | --- |
 | `update` | Read Arch news, check upgrades, and run the configured Topgrade steps |

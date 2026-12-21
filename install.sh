@@ -240,6 +240,9 @@ snapper --no-dbus -c root set-config \
 snapper --no-dbus -c root create -d "Fresh installation before post-install"
 
 printf "%s\n" "PACCACHE_ARGS=-k2" > /etc/conf.d/pacman-contrib
+install -d -m 0755 /etc/systemd/system/paccache.timer.d
+# Clear the vendor's Monday schedule before adding Tuesday.
+printf '%s\n' '[Timer]' 'OnCalendar=' 'OnCalendar=Tue *-*-* 00:00:00' > /etc/systemd/system/paccache.timer.d/90-tuesday.conf
 systemctl enable NetworkManager systemd-timesyncd fstrim.timer \
     paccache.timer snapper-timeline.timer snapper-cleanup.timer grub-btrfsd
 
