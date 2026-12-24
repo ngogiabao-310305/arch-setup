@@ -1962,3 +1962,24 @@
              monitorsOff = false;
              CompositorService.powerOnMonitors();
          }
+--- a/Modules/ControlCenter/Details/NetworkDetail.qml
++++ b/Modules/ControlCenter/Details/NetworkDetail.qml
+@@ -571,7 +571,7 @@
+ 
+             readonly property bool isConnected: modelData.ssid === NetworkService.currentWifiSSID
+             readonly property bool isConnecting: NetworkService.isWifiConnecting && NetworkService.connectingSSID === modelData.ssid
+-            readonly property int signalStrength: modelData.signal || 0
++            readonly property int signalStrength: isConnected ? NetworkService.wifiSignalStrength : (modelData.signal || 0)
+             readonly property bool sharesQrCode: modelData.secured && modelData.saved && !(modelData.enterprise || false)
+ 
+             width: pageList.width
+@@ -596,7 +596,8 @@
+                     parts.push(modelData.secured ? I18n.tr("Secured") : I18n.tr("Open", "network security type", true));
+                 if (modelData.saved)
+                     parts.push(I18n.tr("Saved", "wifi network status, network has a saved profile", true));
+-                parts.push(signalStrength + "%");
++                if (!isConnected || signalStrength > 0)
++                    parts.push(signalStrength + "%");
+                 return parts.join(" • ");
+             }
+             subtitleColor: isConnecting ? Theme.warning : Theme.surfaceVariantText
