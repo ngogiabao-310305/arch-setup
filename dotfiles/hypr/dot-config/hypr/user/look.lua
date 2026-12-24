@@ -33,3 +33,28 @@ end
 for number = 1, 10 do
     hl.workspace_rule({ workspace = tostring(number), persistent = true })
 end
+
+-- Let touchpad users lift and reposition a finger while selecting a screenshot.
+-- Restore the original drag lock after the last output closes its selector.
+local screenshotLayers = {}
+local previousDragLock
+hl.on("layer.opened", function(layer)
+    if layer.namespace ~= "dms-screenshot" and layer.namespace ~= "dms:screenshot" then return end
+    if not next(screenshotLayers) then
+        previousDragLock = hl.get_config("input.touchpad.drag_lock")
+        if previousDragLock == 0 or previousDragLock == false then
+            hl.config({ input = { touchpad = { drag_lock = 1 } } })
+        end
+    end
+    screenshotLayers[layer.address] = true
+end)
+hl.on("layer.closed", function(layer)
+    if not screenshotLayers[layer.address] then return end
+    screenshotLayers[layer.address] = nil
+    if not next(screenshotLayers) then
+        if previousDragLock == 0 or previousDragLock == false then
+            hl.config({ input = { touchpad = { drag_lock = 0 } } })
+        end
+        previousDragLock = nil
+    end
+end)

@@ -30,6 +30,7 @@ end)
 
 rebind("SUPER + ALT + W", hl.dsp.exec_cmd("dms ipc call workspace-rename open"))
 
+rebind("Print", hl.dsp.exec_cmd("dms screenshot full"), { description = "Capture the full screen" })
 rebind("SUPER + SHIFT + S", hl.dsp.exec_cmd("python3 " .. scripts .. "capture-menu.py"), { description = "Capture and record the screen" })
 rebind("CTRL + SHIFT + Print", hl.dsp.exec_cmd(scripts .. "screenshot-annotate.sh full"))
 

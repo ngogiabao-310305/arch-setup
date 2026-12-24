@@ -86,9 +86,12 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 | `Super + E` | Dolphin |
 | `Super + T` | Ghostty |
 | `Super + L` | Lock the session |
+| `Prt Sc` | Capture the focused display immediately |
 | `Super + Shift + S` | Drag to capture immediately, or choose **Record screen**, select an area or **Full screen**, then press **Start** |
 | `Super + Alt + R` | Toggle screen recording |
 | `Super + Alt + P` / `Super + Alt + S` | Toggle replay and save the recent clip |
+
+For a large screenshot on a touchpad, tap twice and drag on the second tap. Lift and quickly reposition your finger to keep dragging. A selection one pixel wide or high cancels the capture and leaves the clipboard unchanged.
 
 For a region recording, the border sits outside the video. Red means recording and amber means paused. Choose **Capture** before starting to switch back to screenshots.
 

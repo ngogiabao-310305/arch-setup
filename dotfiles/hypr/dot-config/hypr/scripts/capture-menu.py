@@ -4,6 +4,7 @@ import json
 import os
 import socket
 import signal
+import struct
 import subprocess
 import sys
 from ctypes import CDLL
@@ -128,6 +129,43 @@ def load_position():
 def notify(title, message=""):
     Gio.Subprocess.new(["notify-send", "-a", tr("Capture and record"), title, message],
                        Gio.SubprocessFlags.NONE)
+
+
+def save_selection(data):
+    # DMS can return a one-pixel strip when the two selection edges meet.
+    if not data:
+        return
+    if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
+        raise ValueError(tr("Invalid screenshot data"))
+    width, height = struct.unpack_from(">II", data, 16)
+    if min(width, height) <= 1:
+        return
+
+    pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+    folder = Path(pictures or Path.home() / "Pictures") / "Screenshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("screenshot_%Y-%m-%d_%H-%M-%S")
+    path = folder / (stamp + ".png")
+    try:
+        file = path.open("xb")
+    except FileExistsError:
+        path = folder / (stamp + datetime.now().strftime("_%f.png"))
+        file = path.open("xb")
+    with file:
+        file.write(data)
+    try:
+        subprocess.run(["wl-copy", "--type", "image/png"], input=data, check=True,
+                       timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        notify(tr("Screenshot saved"), str(path) + "\n" + tr("Could not copy to clipboard"))
+        return
+    # Let the notification handle Open independently of the capture toolbar.
+    Gio.Subprocess.new([
+        "sh", "-c", 'file=$1; shift; [ "$(notify-send "$@")" = open ] && exec xdg-open "$file"',
+        "screenshot", str(path), "-a", "DMS", "-i", "camera-photo",
+        "-A", "open=" + tr("Open"), tr("Screenshot captured"),
+        path.name + "\n" + tr("Copied to clipboard"),
+    ], Gio.SubprocessFlags.NONE)
 
 
 class RecordingArea(Gtk.Window):
@@ -560,14 +598,16 @@ class CaptureMenu(Gtk.Application):
     def start_selection(self):
         self.selection_timer = 0
         try:
-            self.selector = Gio.Subprocess.new(["dms", "screenshot", "--no-confirm", "--reset"],
-                                               Gio.SubprocessFlags.STDOUT_SILENCE)
+            self.selector = Gio.Subprocess.new([
+                "dms", "screenshot", "--no-confirm", "--reset", "--stdout", "--format", "png",
+                "--no-file", "--no-clipboard", "--no-notify",
+            ], Gio.SubprocessFlags.STDOUT_PIPE)
         except GLib.Error as error:
             notify(tr("Could not open the screenshot selector"), error.message)
             self.open_menu()
             self.release()
             return GLib.SOURCE_REMOVE
-        self.selector.wait_async(None, self.selection_finished)
+        self.selector.communicate_async(None, None, self.selection_finished)
         GLib.timeout_add(25, self.show_when_ready, self.selector, GLib.get_monotonic_time() + 800000)
         return GLib.SOURCE_REMOVE
 
@@ -575,7 +615,7 @@ class CaptureMenu(Gtk.Application):
         if selector is not self.selector:
             return GLib.SOURCE_REMOVE
         layers = hypr_query(b"j/layers") or {}
-        ready = any(layer.get("namespace") == "dms-screenshot"
+        ready = any(layer.get("namespace") in ("dms-screenshot", "dms:screenshot")
                     and str(layer.get("pid")) == selector.get_identifier()
                     for monitor in layers.values()
                     for layer in monitor.get("levels", {}).get("3", []))
@@ -585,13 +625,21 @@ class CaptureMenu(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def selection_finished(self, selector, result):
-        selector.wait_finish(result)
-        if selector is self.selector:
+        current = selector is self.selector
+        if current:
             self.selector = None
             if self.window:
                 self.window.destroy()
                 self.window = None
-        self.release()
+        try:
+            ok, output, _ = selector.communicate_finish(result)
+            if current and ok and selector.get_successful() and output:
+                save_selection(output.get_data())
+        except (GLib.Error, OSError, ValueError) as error:
+            if current:
+                notify(tr("Could not save screenshot"), str(error))
+        finally:
+            self.release()
 
     @staticmethod
     def focused_monitor():
