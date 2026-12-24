@@ -121,7 +121,7 @@
              "desktop_widgets": "DesktopWidgetsTab.qml",
 --- a/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
 +++ b/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
-@@ -13,6 +13,8 @@
+@@ -13,10 +13,12 @@
      readonly property var audio: node?.audio ?? null
      readonly property real maxVolume: isInput ? 100 : AudioService.sinkMaxVolume
  
@@ -130,15 +130,23 @@
      iconName: {
          if (!isInput)
              return AudioService.sinkVolumeIconName;
-@@ -27,7 +29,7 @@
+-        return audio && !audio.muted ? "mic" : "mic_off";
++        return root.active ? "mic" : "mic_off";
+     }
+     title: node?.description || (isInput ? I18n.tr("No input device", "audio status") : I18n.tr("No output device", "audio status"))
+     subtitle: {
+@@ -27,9 +29,9 @@
          const volume = audio.volume;
          if (typeof volume !== "number" || isNaN(volume))
              return "0%";
 -        return Math.round(volume * 100) + "%";
 +        return percent + "%";
      }
-     active: !!audio && !audio.muted
+-    active: !!audio && !audio.muted
++    active: isInput ? !AudioService.micIsSilent(audio) : !AudioService.sinkSilent
      showExpand: true
+     available: widgetDef?.enabled ?? true
+     tallContent: Component {
 @@ -39,12 +41,12 @@
                  anchors.verticalCenter: parent.verticalCenter
                  width: Math.min(parent.width, parent.height)
@@ -154,56 +162,150 @@
                      font.pixelSize: Theme.fontSizeSmall
                      font.weight: Theme.fontWeightMedium
                      color: root.contentColor
-@@ -61,10 +63,11 @@
+@@ -55,16 +57,22 @@
+     onClicked: {
+         if (!audio)
+             return;
+-        audio.muted = !audio.muted;
++        if (isInput)
++            AudioService.toggleMicButton(audio);
++        else
++            AudioService.toggleMute();
+     }
+ 
      onWheel: wheelEvent => {
          if (!audio)
              return;
 -        const current = audio.volume * 100;
 +        const current = percent;
          const step = wheelEvent.angleDelta.y > 0 ? AudioService.wheelVolumeStep : -AudioService.wheelVolumeStep;
-         audio.muted = false;
+-        audio.muted = false;
 -        audio.volume = Math.max(0, Math.min(maxVolume, current + step)) / 100;
-+        const ratio = Math.max(0, Math.min(maxVolume, current + step)) / 100;
-+        audio.volume = isInput ? ratio : AudioService.outputLevel(ratio);
++        if (isInput) {
++            AudioService.adjustMicLevel(audio, current + step);
++        } else {
++            AudioService.setVolume(current + step, true);
++        }
          wheelEvent.accepted = true;
      }
      expandedContent: Component {
 --- a/Modules/ControlCenter/Widgets/AudioSliderRow.qml
 +++ b/Modules/ControlCenter/Widgets/AudioSliderRow.qml
-@@ -11,7 +11,7 @@
+@@ -11,8 +11,8 @@
      property bool playFeedback: false
  
      readonly property var audio: node?.audio ?? null
 -    readonly property real volumePercent: audio ? Math.round(audio.volume * 100) : 0
+-    readonly property bool audible: !!audio && !audio.muted && audio.volume > 0
 +    readonly property real volumePercent: audio ? (isInput ? Math.round(audio.volume * 100) : AudioService.outputPercent(audio.volume)) : 0
-     readonly property bool audible: !!audio && !audio.muted && audio.volume > 0
++    readonly property bool audible: isInput ? !AudioService.micIsSilent(audio) : !AudioService.isSilent(node)
  
      iconName: {
-@@ -38,7 +38,7 @@
+         if (!isInput)
+@@ -20,7 +20,7 @@
+         return audible ? "mic" : "mic_off";
+     }
+     sliderLabel: isInput ? I18n.tr("Input Volume") : I18n.tr("Volume")
+-    iconLabel: audio?.muted ? I18n.tr("Unmute") : I18n.tr("Mute")
++    iconLabel: !audible ? I18n.tr("Unmute") : I18n.tr("Mute")
+     sliderEnabled: audio !== null
+     minimum: 0
+     maximum: maxVolume
+@@ -31,16 +31,28 @@
+         if (!audio)
+             return;
+         SessionData.suppressOSDTemporarily();
+-        audio.muted = !audio.muted;
++        if (isInput)
++            AudioService.toggleMicButton(audio);
++        else if (node === AudioService.sink)
++            AudioService.toggleMute();
++        else if (volumePercent === 0)
++            AudioService.writeOutputLevel(audio, Math.max(1, AudioService.wheelVolumeStep), true);
++        else
++            audio.muted = !audio.muted;
+     }
+ 
+     onSliderValueChanged: newValue => {
          if (!audio)
              return;
          SessionData.suppressOSDTemporarily();
 -        audio.volume = newValue / 100;
-+        audio.volume = isInput ? newValue / 100 : AudioService.outputLevel(newValue / 100);
-         if (newValue > 0 && audio.muted)
-             audio.muted = false;
+-        if (newValue > 0 && audio.muted)
+-            audio.muted = false;
++        if (isInput) {
++            AudioService.adjustMicLevel(audio, newValue);
++            return;
++        }
++        if (node === AudioService.sink)
++            AudioService.setVolume(newValue, true);
++        else
++            AudioService.writeOutputLevel(audio, Math.round(newValue), true);
          if (playFeedback)
+             AudioService.playVolumeChangeSoundIfEnabled();
+     }
 --- a/Modules/DBar/Widgets/ControlCenterButton.qml
 +++ b/Modules/DBar/Widgets/ControlCenterButton.qml
-@@ -214,10 +214,10 @@
+@@ -92,7 +92,7 @@
+                 return;
+             }
+             if (_vMic?.visible && pos.y >= _vMic.y && pos.y < _vMic.y + _vMic.height) {
+-                AudioService.toggleMicMute();
++                AudioService.toggleMicButton(AudioService.source?.audio);
+                 return;
+             }
+         } else if (_hRow) {
+@@ -102,7 +102,7 @@
+                 return;
+             }
+             if (_hMic?.visible && pos.x >= _hMic.x && pos.x < _hMic.x + _hMic.width) {
+-                AudioService.toggleMicMute();
++                AudioService.toggleMicButton(AudioService.source?.audio);
+                 return;
+             }
+         }
+@@ -151,7 +151,7 @@
+     function getMicIconName() {
+         if (!AudioService.source?.audio)
+             return "mic";
+-        if (AudioService.source.audio.muted || AudioService.source.audio.volume === 0)
++        if (AudioService.micIsSilent(AudioService.source.audio))
+             return "mic_off";
+         return "mic";
+     }
+@@ -159,7 +159,7 @@
+     function getMicIconColor() {
+         if (!AudioService.source?.audio)
+             return Theme.surfaceText;
+-        if (AudioService.source.audio.muted || AudioService.source.audio.volume === 0)
++        if (AudioService.micIsSilent(AudioService.source.audio))
+             return Theme.surfaceText;
+         return Theme.widgetIconColor;
+     }
+@@ -214,10 +214,9 @@
          }
  
          const maxVol = AudioService.sinkMaxVolume;
 -        const currentVolume = AudioService.sink.audio.volume * 100;
 +        const currentVolume = AudioService.sinkVolumePercent;
          const newVolume = delta > 0 ? Math.min(maxVol, currentVolume + step) : Math.max(0, currentVolume - step);
-         AudioService.sink.audio.muted = false;
+-        AudioService.sink.audio.muted = false;
 -        AudioService.sink.audio.volume = newVolume / 100;
-+        AudioService.setVolume(newVolume);
++        AudioService.setVolume(newVolume, true);
          AudioService.playVolumeChangeSoundIfEnabled();
      }
  
-@@ -556,7 +556,7 @@
+@@ -239,8 +238,7 @@
+ 
+         const currentVolume = AudioService.source.audio.volume * 100;
+         const newVolume = delta > 0 ? Math.min(100, currentVolume + step) : Math.max(0, currentVolume - step);
+-        AudioService.source.audio.muted = false;
+-        AudioService.source.audio.volume = newVolume / 100;
++        AudioService.adjustMicLevel(AudioService.source.audio, newVolume);
+         AudioService.micVolumeChanged();
+     }
+ 
+@@ -556,7 +554,7 @@
                          NumericText {
                              id: audioPercentV
                              visible: verticalGroupItem.modelData.id === "audio" && root.showAudioPercent && isFinite(AudioService.sink?.audio?.volume)
@@ -212,7 +314,7 @@
                              reserveText: "100%"
                              font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
                              color: Theme.widgetTextColor
-@@ -755,7 +755,7 @@
+@@ -755,7 +753,7 @@
                                  NumericText {
                                      id: audioPercent
                                      visible: root.showAudioPercent && isFinite(AudioService.sink?.audio?.volume)
@@ -271,7 +373,7 @@
      onActivePlayerChanged: clearPendingVolume()
  
      implicitWidth: DashMetrics.contentWidthFor(SettingsData.showWeekNumber, DashMetrics.panelColumnsFor(entryId))
-@@ -220,7 +236,15 @@
+@@ -220,18 +236,21 @@
              return;
          const clamped = Math.min(maxVolumePercent / 100, Math.max(0, ratio));
          SessionData.suppressOSDTemporarily();
@@ -288,16 +390,19 @@
              pendingVolume = clamped;
              pendingVolumeTimer.restart();
              activePlayer.volume = clamped;
-@@ -229,7 +253,7 @@
-         const audio = AudioService.sink?.audio;
-         if (!audio)
              return;
+         }
+-        const audio = AudioService.sink?.audio;
+-        if (!audio)
+-            return;
 -        audio.volume = clamped;
-+        audio.volume = AudioService.outputLevel(clamped);
-         if (clamped > 0)
-             audio.muted = false;
+-        if (clamped > 0)
+-            audio.muted = false;
++        AudioService.setVolume(clamped * 100, true);
      }
-@@ -257,7 +281,14 @@
+ 
+     function adjustVolume(step) {
+@@ -257,9 +276,16 @@
      function toggleMute() {
          if (!volumeAvailable)
              return;
@@ -311,16 +416,33 @@
 +        }
 +        if (!useMprisVolume) {
              SessionData.suppressOSDTemporarily();
-             AudioService.sink.audio.muted = !AudioService.sink.audio.muted;
+-            AudioService.sink.audio.muted = !AudioService.sink.audio.muted;
++            AudioService.toggleMute();
              return;
+         }
+         if (currentVolume > 0) {
 --- a/Modules/OSD/VolumeOSD.qml
 +++ b/Modules/OSD/VolumeOSD.qml
+@@ -15,11 +15,11 @@
+     endIconName: AudioService.sinkIcon(AudioService.sink)
+     endIconLabel: I18n.tr("Audio Output")
+     iconInteractive: true
+-    iconLabel: audio?.muted ? I18n.tr("Unmute", "verb, button to unmute audio or a muted app") : I18n.tr("Mute")
++    iconLabel: AudioService.sinkSilent ? I18n.tr("Unmute", "verb, button to unmute audio or a muted app") : I18n.tr("Mute")
+     value: AudioService.sinkVolumePercent
+     maximum: AudioService.sinkMaxVolume
+     available: !!audio
+-    displayText: audio?.muted ? I18n.tr("Muted") : ""
++    displayText: AudioService.sinkSilent ? I18n.tr("Muted") : ""
+ 
+     sheet: OsdDetailSheet {
+         AudioOutputDetail {
 @@ -30,7 +30,7 @@
      onIconClicked: AudioService.toggleMute()
      onLevelRequested: level => {
          SessionData.suppressOSDTemporarily();
 -        audio.volume = level / 100;
-+        AudioService.setVolume(level);
++        AudioService.setVolume(level, true);
      }
  
      Connections {
@@ -1232,10 +1354,34 @@
          }
      }
  
-@@ -1697,6 +1697,15 @@
+@@ -1293,9 +1293,7 @@
+ 
+     function isSilent(node) {
+         const audio = node?.audio;
+-        if (!audio)
+-            return false;
+-        return audio.muted || audio.volume === 0;
++        return !audio || audio.muted || !(outputPercent(audio.volume) > 0);
+     }
+ 
+     function volumeIcon(volume, muted) {
+@@ -1310,10 +1308,8 @@
+         const audio = node?.audio;
+         if (!audio)
+             return noDeviceIcon;
+-        if (audio.muted)
++        if (isSilent(node))
+             return "volume_off";
+-        if (audio.volume === 0)
+-            return "volume_mute";
+         return audio.volume <= 0.33 ? "volume_down" : "volume_up";
+     }
+ 
+@@ -1697,16 +1693,34 @@
          onTriggered: root.flushFreeBsdVolumeWrites()
      }
  
+-    function setVolume(percentage) {
 +    // Lift quiet output levels. Values above unity keep the configured boost scale.
 +    function outputLevel(ratio) {
 +        return ratio > 0 && ratio < 1 ? Math.pow(ratio, 0.6) : ratio;
@@ -1245,19 +1391,31 @@
 +        return Math.round(100 * (level > 0 && level < 1 ? Math.pow(level, 1 / 0.6) : level));
 +    }
 +
-     function setVolume(percentage) {
++    // Mute before reaching zero and apply the new level before unmuting.
++    function writeOutputLevel(audio, percent, unmute) {
++        if (percent === 0)
++            audio.muted = true;
++        audio.volume = outputLevel(percent / 100);
++        if (percent > 0 && unmute && audio.muted)
++            audio.muted = false;
++    }
++
++    function setVolume(percentage, unmute = false) {
          if (!root.sink?.audio)
              return "No audio sink available";
-@@ -1706,7 +1715,7 @@
+         if (isNaN(percentage))
+             return "Invalid percentage";
+ 
          const maxVol = root.sinkMaxVolume;
-         const clampedVolume = Math.max(0, Math.min(maxVol, percentage));
+-        const clampedVolume = Math.max(0, Math.min(maxVol, percentage));
++        const clampedVolume = Math.max(0, Math.min(maxVol, Math.round(percentage)));
          root.sinkVolumeWrites = [];
 -        root.sink.audio.volume = clampedVolume / 100;
-+        root.sink.audio.volume = outputLevel(clampedVolume / 100);
++        writeOutputLevel(root.sink.audio, clampedVolume, unmute);
          return `Volume set to ${clampedVolume}%`;
      }
  
-@@ -1727,7 +1736,7 @@
+@@ -1727,7 +1741,7 @@
          function onVolumeChanged() {
              if (root.writingSinkVolume || root.sinkVolumeWrites.length === 0)
                  return;
@@ -1266,7 +1424,7 @@
              root.sinkVolumeWrites = idx < 0 ? [] : root.sinkVolumeWrites.slice(idx + 1);
          }
      }
-@@ -1737,7 +1746,7 @@
+@@ -1737,17 +1751,16 @@
          const maxVol = root.sinkMaxVolume;
          const stepValue = outputVolumeStep(step);
          const pending = root.sinkVolumeWrites;
@@ -1274,17 +1432,104 @@
 +        const currentVolume = pending.length > 0 ? pending[pending.length - 1] : outputPercent(audio.volume);
          const newVolume = Math.max(0, Math.min(maxVol, currentVolume + direction * stepValue));
  
-         if (audio.muted)
-@@ -1747,7 +1756,7 @@
+-        if (audio.muted)
+-            audio.muted = false;
+-
+-        if (newVolume === currentVolume)
++        if (newVolume === currentVolume) {
++            audio.muted = newVolume === 0;
              return newVolume;
++        }
  
          root.writingSinkVolume = true;
 -        audio.volume = newVolume / 100;
-+        audio.volume = outputLevel(newVolume / 100);
++        writeOutputLevel(audio, newVolume, true);
          root.writingSinkVolume = false;
          root.sinkVolumeWrites = pending.concat([newVolume]).slice(-8);
          return newVolume;
-@@ -1961,7 +1970,7 @@
+@@ -1758,7 +1771,10 @@
+             return "No audio sink available";
+         }
+ 
+-        root.sink.audio.muted = !root.sink.audio.muted;
++        if (root.sinkVolumePercent === 0)
++            root.setVolume(Math.max(1, root.wheelVolumeStep), true);
++        else
++            root.sink.audio.muted = !root.sink.audio.muted;
+         return root.sink.audio.muted ? "Audio muted" : "Audio unmuted";
+     }
+ 
+@@ -1834,12 +1850,37 @@
+         }
+     }
+ 
++    function micIsSilent(audio) {
++        return !audio || audio.muted || !(Math.round(audio.volume * 100) > 0);
++    }
++
++    // Only direct UI adjustments should unmute a positive input level.
++    function adjustMicLevel(audio, percent) {
++        const level = Math.max(0, Math.min(100, Math.round(percent)));
++        if (level === 0)
++            audio.muted = true;
++        audio.volume = level / 100;
++        if (level > 0)
++            audio.muted = false;
++    }
++
++    function toggleMicButton(audio) {
++        if (!audio)
++            return;
++        if (Math.round(audio.volume * 100) === 0)
++            adjustMicLevel(audio, Math.max(1, root.wheelVolumeStep));
++        else
++            audio.muted = !audio.muted;
++    }
++
+     function setMicVolume(percentage) {
+         if (!root.source?.audio) {
+             return "No audio source available";
+         }
+ 
+         const clampedVolume = Math.max(0, Math.min(100, percentage));
++        if (clampedVolume === 0)
++            root.source.audio.muted = true;
+         root.source.audio.volume = clampedVolume / 100;
+         micVolumeChanged();
+         return `Microphone volume set to ${clampedVolume}%`;
+@@ -1858,14 +1899,11 @@
+         if (!root.source?.audio)
+             return "No audio source available";
+ 
+-        if (root.source.audio.muted)
+-            root.source.audio.muted = false;
+-
+         const currentVolume = Math.round(root.source.audio.volume * 100);
+         const stepValue = parseInt(step || "5");
+         const newVolume = Math.max(0, Math.min(100, currentVolume + stepValue));
+ 
+-        root.source.audio.volume = newVolume / 100;
++        adjustMicLevel(root.source.audio, newVolume);
+         micVolumeChanged();
+         return `Microphone volume increased to ${newVolume}%`;
+     }
+@@ -1874,14 +1912,11 @@
+         if (!root.source?.audio)
+             return "No audio source available";
+ 
+-        if (root.source.audio.muted)
+-            root.source.audio.muted = false;
+-
+         const currentVolume = Math.round(root.source.audio.volume * 100);
+         const stepValue = parseInt(step || "5");
+         const newVolume = Math.max(0, Math.min(100, currentVolume - stepValue));
+ 
+-        root.source.audio.volume = newVolume / 100;
++        adjustMicLevel(root.source.audio, newVolume);
+         micVolumeChanged();
+         return `Microphone volume decreased to ${newVolume}%`;
+     }
+@@ -1961,7 +1996,7 @@
              let result = "Audio Status:\n";
  
              if (root.sink?.audio) {
@@ -1983,3 +2228,57 @@
                  return parts.join(" • ");
              }
              subtitleColor: isConnecting ? Theme.warning : Theme.surfaceVariantText
+--- a/Modules/DDash/Media/MediaSinkMute.qml
++++ b/Modules/DDash/Media/MediaSinkMute.qml
+@@ -10,6 +10,6 @@
+         if (!AudioService.sink?.audio)
+             return;
+         SessionData.suppressOSDTemporarily();
+-        AudioService.sink.audio.muted = !AudioService.sink.audio.muted;
++        AudioService.toggleMute();
+     }
+ }
+--- a/Modules/DIsland/IslandSystemSource.qml
++++ b/Modules/DIsland/IslandSystemSource.qml
+@@ -20,7 +20,7 @@
+     readonly property bool levelActivity: volumeActivity || micActivity || brightnessActivity
+     readonly property var audio: volumeActivity ? AudioService.sink?.audio : (micActivity ? AudioService.source?.audio : null)
+     readonly property bool available: levelActivity ? (brightnessActivity ? BrightnessService.brightnessAvailable : !!audio) : true
+-    readonly property bool muted: !!audio && (audio.muted ?? false)
++    readonly property bool muted: volumeActivity ? AudioService.sinkSilent : !!audio && (audio.muted ?? false)
+     readonly property bool mutable: volumeActivity || micActivity
+     readonly property real value: {
+         switch (kind) {
+@@ -137,7 +137,7 @@
+         SessionData.suppressOSDTemporarily();
+         switch (kind) {
+         case "volume":
+-            AudioService.setVolume(Math.round(clampedRatio * maximum));
++            AudioService.setVolume(Math.round(clampedRatio * maximum), true);
+             return;
+         case "mic":
+             AudioService.setMicVolume(Math.round(clampedRatio * maximum));
+--- a/Modules/OSD/MicVolumeOSD.qml
++++ b/Modules/OSD/MicVolumeOSD.qml
+@@ -9,7 +9,7 @@
+     osdKind: "mic"
+ 
+     readonly property var audio: AudioService.source?.audio ?? null
+-    readonly property bool muted: audio?.muted ?? false
++    readonly property bool muted: AudioService.micIsSilent(audio)
+ 
+     iconName: muted ? "mic_off" : "mic"
+     insetIconName: "mic"
+@@ -29,10 +29,10 @@
+         }
+     }
+ 
+-    onIconClicked: AudioService.toggleMicMute()
++    onIconClicked: AudioService.toggleMicButton(audio)
+     onLevelRequested: level => {
+         SessionData.suppressOSDTemporarily();
+-        audio.volume = level / 100;
++        AudioService.adjustMicLevel(audio, level);
+     }
+ 
+     Connections {
