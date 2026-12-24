@@ -1870,3 +1870,95 @@
      }
  
      function currentAuthFeedbackText() {
+--- a/Modules/Lock/Lock.qml
++++ b/Modules/Lock/Lock.qml
+@@ -16,10 +16,16 @@
+     property bool inputRevealed: false
+     property bool shouldLock: false
+ 
+-    onSharedPasswordBufferChanged: {
+-        if (!powerOffFadeTimer.running)
+-            return;
+-        cancelPowerOffFade();
++    function noteLockActivity() {
++        if (powerOffFadeTimer.running)
++            cancelPowerOffFade();
++        IdleService.noteLockActivity();
++    }
++
++    onSharedPasswordBufferChanged: noteLockActivity()
++    onInputRevealedChanged: {
++        if (inputRevealed)
++            noteLockActivity();
+     }
+ 
+     onShouldLockChanged: {
+@@ -234,6 +240,8 @@
+         }
+ 
+         function onSessionResumed() {
++            if (root.shouldLock)
++                root.noteLockActivity();
+             if (!shouldLock || sessionLock.locked)
+                 return;
+             resumeRelockTimer.restart();
+--- a/Services/IdleService.qml
++++ b/Services/IdleService.qml
+@@ -30,7 +30,38 @@
+     onLockTimeoutChanged: _rearmIdleMonitors()
+     onSuspendTimeoutChanged: _rearmIdleMonitors()
+     onPostLockMonitorTimeoutChanged: _rearmIdleMonitors()
+-    onIsShellLockedChanged: _rearmIdleMonitors()
++    onIsShellLockedChanged: {
++        // A desktop fade can still finish after its idle monitor is disabled.
++        if (isShellLocked)
++            cancelFadeToDpms();
++        else
++            lockActivity.stop();
++        _rearmIdleMonitors();
++    }
++
++    function noteLockActivity() {
++        if (!isShellLocked)
++            return;
++        if (!lockActivity.running)
++            cancelFadeToDpms();
++        if (monitorsOff)
++            requestMonitorOn();
++        lockActivity.restart();
++    }
++
++    // Ignore stale idle signals until one complete screen timeout after input.
++    // If the compositor never sent a wake transition, still honor genuine idle.
++    Timer {
++        id: lockActivity
++        interval: Math.max(1, root.postLockMonitorTimeout || root.monitorTimeout) * 1000
++        onTriggered: {
++            if (!root.isShellLocked || root.monitorsOff)
++                return;
++            if ((postLockMonitorOffMonitor.enabled && postLockMonitorOffMonitor.isIdle)
++                    || (monitorOffMonitor.enabled && monitorOffMonitor.isIdle))
++                root.requestMonitorOff();
++        }
++    }
+ 
+     function _applyMonitorEnableds() {
+         // Gate on the shell's own inhibit state rather than relying on the
+@@ -195,11 +226,17 @@
+     Connections {
+         target: root
+         function onRequestMonitorOff() {
++            if (root.isShellLocked && lockActivity.running) {
++                root.cancelFadeToDpms();
++                return;
++            }
+             monitorsOff = true;
+             CompositorService.powerOffMonitors();
+         }
+ 
+         function onRequestMonitorOn() {
++            if (root.isShellLocked && root.monitorsOff)
++                lockActivity.restart();
+             monitorsOff = false;
+             CompositorService.powerOnMonitors();
+         }
