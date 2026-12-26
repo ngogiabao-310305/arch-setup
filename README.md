@@ -63,7 +63,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 - Hold **Super** and scroll to browse workspaces in either direction. Slow scrolling moves in shorter increments, while faster scrolling travels farther per turn. Workspaces **1–10** stay available while empty. If you pause between workspaces, the preview stays in place until you release **Super**. Desktop setup builds the wheel plugin, which was verified with Hyprland **0.57.2**. After a Hyprland upgrade, rebuild it with `bash scripts/build-workspace-wheel.sh` and sign in again. The basic wheel shortcut works without the plugin.
 - Hold **Ctrl + Shift** and scroll up over a tiled window to enlarge it or down to shrink it. Move the pointer to another tile while holding the keys to transfer the zoom level and return the previous window to its tile. Release either key at or above halfway to maximize the selected window, or below halfway to restore its original size. Desktop setup builds this plugin. After a Hyprland upgrade, run `bash scripts/build-window-wheel-zoom.sh` and sign in again.
 - DMS dashboard → **Updates** launches separate Arch and Kali update dialogs. Enable **System Updates** in DMS plugin settings if the tab is hidden.
-- The DMS overlay contains the reference layout, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
+- The DMS overlay contains the reference layout, grouped rows in the focused window menu, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
 - With the overlay, the lock screen starts with just the wallpaper. Click or press a key to reveal the widgets and password field. The first key only reveals the field. Clicking empty space clears the entry and hides the widgets. Use `Super + X` for power options while locked.
 - CPU and memory usage refresh every 3 seconds in Power Saver, 2 seconds in Balanced and 1 second in Performance or while the monitor is open. Memory use follows Linux `MemTotal - MemAvailable`. The default bar keeps its rounded corners when windows are maximized. For an existing bar, turn off **Maximize detection** in DMS.
 - The overlay reads the Intel CPU package sensor directly when `coretemp` is available. The display samples once per second while a CPU widget is active and every two seconds in power-saver mode. Systems without a readable Intel package sensor use the standard DMS reading.
@@ -75,7 +75,8 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 | Shortcut | Action |
 | --- | --- |
 | `Super + Ctrl` | App launcher on release, with the workspace wheel plugin |
-| `Super + Space` | App launcher with the standard keybindings |
+| `Super + Space` | Switch between Bamboo and US English across applications and remember the choice after login |
+| `Alt + Space` | Open the Spotlight bar |
 | `Super + scroll` / three-finger horizontal swipe | Browse workspaces |
 | `Ctrl + Shift + scroll` | Zoom the window under the pointer |
 | `Super + 1–9` / `Super + 0` | Jump to workspace 1–9 or 10 |

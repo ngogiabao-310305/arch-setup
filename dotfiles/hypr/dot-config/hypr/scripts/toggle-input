@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+exec 9>"$XDG_RUNTIME_DIR/hypr-input-toggle.lock"
+flock 9
+if [ "${1:-}" != "--save-current" ]; then
+    fcitx5-remote -t
+fi
+case "$(fcitx5-remote)" in
+    2) active=True ;;
+    1) active=False ;;
+    *) exit 1 ;;
+esac
+gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller \
+    --method org.fcitx.Fcitx.Controller1.SetConfig fcitx://config/global \
+    "<{'Behavior': <{'ShareInputState': <'All'>, 'ActiveByDefault': <'$active'>}>}>" >/dev/null

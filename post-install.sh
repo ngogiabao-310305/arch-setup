@@ -247,6 +247,7 @@ for f in "$REPO_DIR"/templates/hypr-dms/*.lua; do
 done
 run sed -i 's/{{TERMINAL_COMMAND}}/ghostty/g' "$HOME/.config/hypr/dms/binds.lua"
 copy_if_absent "$REPO_DIR/templates/ghostty-dankcolors" "$HOME/.config/ghostty/themes/dankcolors"
+copy_if_absent "$REPO_DIR/templates/fcitx5-config"      "$HOME/.config/fcitx5/config"
 copy_if_absent "$REPO_DIR/templates/fcitx5-profile"     "$HOME/.config/fcitx5/profile"
 dms_settings="$HOME/.config/dms/settings.json"
 if [[ ! -e "$dms_settings" ]]; then
@@ -354,7 +355,8 @@ Next steps
   2. Select the Hyprland session on the login screen.
   3. Super + /       → show all keybindings
      Super + Ctrl    → open the app launcher with the workspace wheel plugin
-     Super + Space   → open the app launcher
+     Super + Space   → switch between Bamboo and US English
+     Alt + Space     → open the Spotlight bar
      Super + ,       → open DMS settings
   4. Check security:  security-check
   5. Optional Kali VM:  bash ~/arch-setup/scripts/setup-kali-vm.sh

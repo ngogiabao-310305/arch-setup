@@ -9,6 +9,7 @@ local function rebind(key, action, opts)
     hl.bind(key, action, opts)
 end
 
+rebind("SUPER + space", hl.dsp.exec_cmd(scripts .. "toggle-input"), { description = "Switch between Bamboo and US English" })
 rebind("SUPER + E", hl.dsp.exec_cmd("dolphin"))
 rebind("SUPER + B", hl.dsp.exec_cmd("brave"))
 rebind("SUPER + C", hl.dsp.exec_cmd("code"))                      -- VS Code

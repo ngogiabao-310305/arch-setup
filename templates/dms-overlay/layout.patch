@@ -2282,3 +2282,255 @@
      }
  
      Connections {
+--- a/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
++++ b/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
+@@ -136,13 +136,10 @@
+     onBackgroundClicked: close()
+
+     content: Component {
+-        Rectangle {
+-            id: contentRoot
+-
++        Item {
+             implicitWidth: 340
+             implicitHeight: contentColumn.implicitHeight + PopoutMetrics.contentPadding * 2
+             anchors.fill: parent
+-            color: "transparent"
+             focus: true
+
+             Keys.onEscapePressed: event => {
+@@ -156,32 +153,42 @@
+                 anchors.margins: PopoutMetrics.contentPadding
+                 spacing: Theme.spacingXXS
+
+-                Row {
++                DListRow {
++                    id: appHeader
+                     width: parent.width
+-                    height: BarMetrics.menuRowHeight
+-                    spacing: Theme.spacingS
++                    height: Math.max(BarMetrics.menuRowHeight, appLabel.implicitHeight + Theme.spacingS * 2)
++                    Accessible.role: Accessible.Heading
++                    Accessible.name: root.appName
+
+-                    IconImage {
+-                        width: Theme.iconSizeMedium
+-                        height: Theme.iconSizeMedium
+-                        source: Paths.getAppIcon(root.appId, DesktopEntries.heuristicLookup(root.appId))
+-                        asynchronous: true
+-                        mipmap: true
+-                        smooth: true
+-                        anchors.verticalCenter: parent.verticalCenter
+-                    }
++                    Row {
++                        anchors.fill: parent
++                        anchors.leftMargin: Theme.spacingL
++                        anchors.rightMargin: Theme.spacingL
++                        spacing: Theme.spacingS
++
++                        IconImage {
++                            width: Theme.iconSizeMedium
++                            height: Theme.iconSizeMedium
++                            source: Paths.getAppIcon(root.appId, DesktopEntries.heuristicLookup(root.appId))
++                            asynchronous: true
++                            mipmap: true
++                            smooth: true
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
+
+-                    StyledText {
+-                        width: parent.width - Theme.iconSizeMedium - Theme.spacingS
+-                        text: root.appName
+-                        color: Theme.surfaceText
+-                        font.pixelSize: Theme.fontSizeMedium
+-                        font.weight: Theme.fontWeightMedium
+-                        elide: Text.ElideRight
+-                        maximumLineCount: 2
+-                        wrapMode: Text.Wrap
+-                        clip: true
+-                        anchors.verticalCenter: parent.verticalCenter
++                        StyledText {
++                            id: appLabel
++                            width: Math.max(0, parent.width - Theme.iconSizeMedium - parent.spacing)
++                            text: root.appName
++                            color: appHeader.contentColor
++                            font.pixelSize: Theme.fontSizeMedium
++                            font.weight: Theme.fontWeightMedium
++                            elide: Text.ElideRight
++                            maximumLineCount: 2
++                            wrapMode: Text.Wrap
++                            clip: true
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
+                     }
+                 }
+
+@@ -258,10 +265,13 @@
+                 Rectangle {
+                     width: parent.width
+                     height: Theme.dividerWidth
+-                    color: Theme.outlineVariant
++                    color: Theme.outlineMedium
+                 }
+
+-                Item {
++                DListRow {
++                    id: outRow
++                    firstInGroup: true
++                    lastInGroup: false
+                     visible: root.scratchpadName !== ""
+                     width: parent.width
+                     height: BarMetrics.menuRowHeight
+@@ -274,20 +284,25 @@
+                         DIcon {
+                             name: "outbox"
+                             size: Theme.iconSizeSmall
+-                            color: Theme.surfaceText
++                            color: outRow.contentColor
+                             anchors.verticalCenter: parent.verticalCenter
+                         }
+
+                         StyledText {
++                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                            elide: Text.ElideMiddle
+                             text: I18n.tr("Move out of scratchpad", "window context menu action, brings the window back from the special workspace")
+-                            color: Theme.surfaceText
++                            color: outRow.contentColor
+                             font.pixelSize: Theme.fontSizeSmall
+                             anchors.verticalCenter: parent.verticalCenter
+                         }
+                     }
+
+                     StateLayer {
+-                        cornerRadius: BarMetrics.menuItemRadius
++                        topLeftRadius: outRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        topRightRadius: topLeftRadius
++                        bottomLeftRadius: outRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        bottomRightRadius: bottomLeftRadius
+                         onClicked: {
+                             CompositorService.moveWindowOutOfSpecial(root.currentWindow);
+                             root.close();
+@@ -296,9 +311,14 @@
+                 }
+
+                 Repeater {
++                    id: destinations
+                     model: root.scratchpadName !== "" ? [] : CompositorService.specialWorkspaceNames
+
+-                    Item {
++                    DListRow {
++                        id: destinationRow
++                        firstInGroup: index === 0
++                        lastInGroup: false
++                        required property int index
+                         required property string modelData
+
+                         width: parent.width
+@@ -312,20 +332,25 @@
+                             DIcon {
+                                 name: "inbox"
+                                 size: Theme.iconSizeSmall
+-                                color: Theme.surfaceText
++                                color: destinationRow.contentColor
+                                 anchors.verticalCenter: parent.verticalCenter
+                             }
+
+                             StyledText {
++                                width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                                elide: Text.ElideMiddle
+                                 text: modelData === "special" ? I18n.tr("Move to scratchpad", "window context menu action, sends the window to the unnamed special workspace") : I18n.tr("Move to scratchpad: %1", "%1 is the named special workspace").arg(modelData)
+-                                color: Theme.surfaceText
++                                color: destinationRow.contentColor
+                                 font.pixelSize: Theme.fontSizeSmall
+                                 anchors.verticalCenter: parent.verticalCenter
+                             }
+                         }
+
+                         StateLayer {
+-                            cornerRadius: BarMetrics.menuItemRadius
++                            topLeftRadius: destinationRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                            topRightRadius: topLeftRadius
++                            bottomLeftRadius: destinationRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                            bottomRightRadius: bottomLeftRadius
+                             onClicked: {
+                                 CompositorService.moveWindowToSpecial(root.currentWindow, modelData);
+                                 root.close();
+@@ -334,7 +359,10 @@
+                     }
+                 }
+
+-                Item {
++                DListRow {
++                    id: ruleRow
++                    firstInGroup: root.scratchpadName === "" && destinations.count === 0
++                    lastInGroup: false
+                     visible: CompositorService.supportsWindowRules
+                     width: parent.width
+                     height: BarMetrics.menuRowHeight
+@@ -347,25 +375,33 @@
+                         DIcon {
+                             name: root.hasMatchingRule ? "edit" : "rule"
+                             size: Theme.iconSizeSmall
+-                            color: Theme.surfaceText
++                            color: ruleRow.contentColor
+                             anchors.verticalCenter: parent.verticalCenter
+                         }
+
+                         StyledText {
++                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                            elide: Text.ElideMiddle
+                             text: root.hasMatchingRule ? I18n.tr("Edit Window Rule") : I18n.tr("Add window rule")
+-                            color: Theme.surfaceText
++                            color: ruleRow.contentColor
+                             font.pixelSize: Theme.fontSizeSmall
+                             anchors.verticalCenter: parent.verticalCenter
+                         }
+                     }
+
+                     StateLayer {
+-                        cornerRadius: BarMetrics.menuItemRadius
++                        topLeftRadius: ruleRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        topRightRadius: topLeftRadius
++                        bottomLeftRadius: ruleRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        bottomRightRadius: bottomLeftRadius
+                         onClicked: root.openWindowRule()
+                     }
+                 }
+
+-                Item {
++                DListRow {
++                    id: killRow
++                    firstInGroup: !ruleRow.visible && root.scratchpadName === "" && destinations.count === 0
++                    lastInGroup: true
+                     width: parent.width
+                     height: BarMetrics.menuRowHeight
+
+@@ -377,20 +413,25 @@
+                         DIcon {
+                             name: "close"
+                             size: Theme.iconSizeSmall
+-                            color: Theme.error
++                            color: Theme.isLightColor(Theme.cardSurface) ? "#a61b26" : "#ffb4ab"
+                             anchors.verticalCenter: parent.verticalCenter
+                         }
+
+                         StyledText {
++                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                            elide: Text.ElideMiddle
+                             text: I18n.tr("Kill Process")
+-                            color: Theme.error
++                            color: Theme.isLightColor(Theme.cardSurface) ? "#a61b26" : "#ffb4ab"
+                             font.pixelSize: Theme.fontSizeSmall
+                             anchors.verticalCenter: parent.verticalCenter
+                         }
+                     }
+
+                     StateLayer {
+-                        cornerRadius: BarMetrics.menuItemRadius
++                        topLeftRadius: killRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        topRightRadius: topLeftRadius
++                        bottomLeftRadius: killRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        bottomRightRadius: bottomLeftRadius
+                         stateColor: Theme.error
+                         enabled: root.pid > 0
+                         disabled: root.pid <= 0
