@@ -2668,7 +2668,7 @@ diff --git clean/Services/CompositorService.qml work/Services/CompositorService.
 index 0175a01..462e592 100644
 --- a/Services/CompositorService.qml
 +++ b/Services/CompositorService.qml
-@@ -286,6 +286,15 @@ Singleton {
+@@ -286,6 +286,14 @@ Singleton {
          closeOverviewOnWindowFocus();
          if (isNiri && _niriShowParked(toplevel))
              return;
@@ -2680,7 +2680,6 @@ index 0175a01..462e592 100644
 +                return;
 +            }
 +        }
-+        closeNiriOverviewOnWindowFocus();
          if (canMinimize(toplevel) && toplevel.minimized)
              toplevel.minimized = false;
          toplevel.activate();
