@@ -13,13 +13,12 @@ source "$REPO_DIR/lib/common.sh"
 source "$REPO_DIR/lib/hardware.sh"
 
 ASSUME_YES=0
-BLUE_LAYOUT=0
 for arg in "$@"; do
     case "$arg" in
         --all) ASSUME_YES=1 ;;
-        --blue-layout) BLUE_LAYOUT=1 ;;
+        --blue-layout) : ;; # Compatibility with older instructions
         --dry-run) DRY_RUN=1 ;;
-        -h|--help) printf '%s\n' 'Usage: bash post-install.sh [--all] [--blue-layout] [--dry-run]'; exit 0 ;;
+        -h|--help) printf '%s\n' 'Usage: bash post-install.sh [--all] [--dry-run]'; exit 0 ;;
         *) die "Unknown option: $arg" ;;
     esac
 done
@@ -253,11 +252,11 @@ copy_if_absent "$REPO_DIR/templates/fcitx5-config"      "$HOME/.config/fcitx5/co
 copy_if_absent "$REPO_DIR/templates/fcitx5-profile"     "$HOME/.config/fcitx5/profile"
 dms_settings="$HOME/.config/dms/settings.json"
 if [[ ! -e "$dms_settings" && ! -L "$dms_settings" ]]; then
-    if (( BLUE_LAYOUT )); then
-        run python3 "$REPO_DIR/scripts/seed-blue-layout.py"
-    else
-        copy_if_absent "$REPO_DIR/templates/dms-settings.json" "$dms_settings"
-    fi
+    run python3 "$REPO_DIR/scripts/seed-blue-layout.py"
+    run bash "$REPO_DIR/scripts/install-dms-overlay.sh" ||
+        warn "DMS overlay unavailable. Retry with bash scripts/install-dms-overlay.sh after checking the DMS version."
+    run gsettings set org.gnome.desktop.interface cursor-size 20 ||
+        warn "Could not set the initial GTK cursor size."
     run gsettings set org.gnome.desktop.interface cursor-theme Bibata-Modern-Classic ||
         warn "Could not set the initial GTK cursor theme."
 fi

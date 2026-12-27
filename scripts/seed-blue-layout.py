@@ -1,4 +1,4 @@
-"""Seed the optional blue layout once, keeping existing DMS state intact."""
+"""Seed the default blue layout once, keeping existing DMS state intact."""
 
 import json
 import os
