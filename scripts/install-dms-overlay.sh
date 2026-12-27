@@ -5,30 +5,39 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "$repo/lib/common.sh"
 (( EUID != 0 )) || die 'Run this script as your desktop user.'
 [[ $# == 0 ]] || die 'Usage: bash scripts/install-dms-overlay.sh'
-version=v2.1.2
+# The UI version is pinned independently of the installed launcher.
+ui_tag=v2.1.2
 revision=43255a46ea01e9d0de1fe8ce9897c0d71566b2a8
-[[ "$(dms version)" == "dms $version" ]] || die "The overlay requires Dux Shell $version."
+launcher=$(dms version) || die 'Could not determine the Dux Shell version.'
+case "$launcher" in
+    "dms $ui_tag"|"dms v2.2.1") ;;
+    *) die "Expected dms $ui_tag or dms v2.2.1, found $launcher." ;;
+esac
 
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 dest=$data/dms-local-layout
 override=$config/systemd/user/dms.service.d/local-settings-layout.conf
-if [[ -e $dest || -e $override ]]; then
+if [[ -e $dest || -L $dest || -e $override || -L $override ]]; then
     die 'A DMS overlay already exists. Back it up before installing a new copy.'
 fi
 
 mkdir -p -- "$data" "$(dirname -- "$override")"
 scratch=$(mktemp -d --tmpdir="$data" .dms-overlay.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
-git -c advice.detachedHead=false clone --depth 1 --branch "$version" --recurse-submodules \
+git -c advice.detachedHead=false clone --depth 1 --branch "$ui_tag" \
     https://github.com/duxlabs-dev/dux-shell.git "$scratch/source"
 [[ "$(git -C "$scratch/source" rev-parse HEAD)" == "$revision" ]] ||
     die 'The upstream Dux Shell revision does not match the pinned release.'
+git -C "$scratch/source" submodule update --init --depth 1 -- dux-qml-common
 ui=$scratch/source/quickshell
-patch -s -d "$ui" -p1 --forward --batch < "$repo/templates/dms-overlay/layout.patch"
-[[ -d "$ui/DCommon" && -f "$ui/shell.qml" ]] || die 'The Dux Shell source tree is incomplete.'
+[[ -L "$ui/DCommon" && -d "$scratch/source/dux-qml-common/DCommon" && -f "$ui/shell.qml" ]] || die 'The Dux Shell source tree is incomplete.'
 rm -- "$ui/DCommon"
 cp -a -- "$scratch/source/dux-qml-common/DCommon" "$ui/DCommon"
+# Materialize the shared controls before applying their style changes.
+for overlay in layout contrast; do
+    patch -s -d "$ui" -p1 --forward --batch --fuzz=0 < "$repo/templates/dms-overlay/$overlay.patch"
+done
 mv -T --no-clobber -- "$ui" "$dest"
 [[ ! -e $ui && -f "$dest/shell.qml" ]] || die 'Could not install the DMS overlay.'
 {
@@ -38,4 +47,4 @@ mv -T --no-clobber -- "$ui" "$dest"
 cp --no-clobber -- "$scratch/local-settings-layout.conf" "$override"
 cmp -s -- "$scratch/local-settings-layout.conf" "$override" || die 'The DMS service override already exists.'
 systemctl --user daemon-reload
-printf '%s\n' "Dux Shell $version overlay installed. Restart dms.service when ready."
+printf '%s\n' "Dux Shell $ui_tag overlay installed for $launcher. Restart dms.service when ready."

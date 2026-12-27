@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf '%s\n' 'Usage: bash scripts/backup-to-usb.sh DESTINATION [personal|efi]' \
+    printf '%s\n' 'Usage: bash scripts/backup-to-usb.sh DESTINATION [config|personal|efi]' \
         'Run as your normal user. EFI mode uses sudo to read /boot.'
 }
 if [[ ${1:-} == --help ]]; then usage; exit 0; fi
@@ -24,9 +24,17 @@ if ! grep -Fxq usb <<<"$ancestors" || [[ $filesystem == iso9660 || $parttype == 
 fi
 
 case $mode in
-    personal)
+    config|personal)
         files=()
-        for relative in Desktop Documents Downloads Pictures Videos Music Projects Datasets Labs arch-setup \
+        extra=()
+        if [[ $mode == personal ]]; then
+            extra=(Desktop Documents Downloads Pictures Videos Music Projects Datasets Labs)
+        fi
+        # Preserve the Stow targets as well as the symlinks.
+        for relative in "${extra[@]}" arch-setup \
+            .config/ghostty .config/fcitx5 .config/xkb .local/state/dms/session.json \
+            .local/lib/hypr-window-controls .local/lib/hypr-workspace-wheel \
+            .local/bin/hypr-go-to-workspace .local/bin/bibata-cursor-color \
             .config/dms .config/hypr .config/qt6ct .config/dolphinrc .config/kdeglobals \
             .config/autostart .config/systemd/user .local/share/dms-local-layout; do
             [[ -e "$HOME/$relative" ]] && files+=("$relative")

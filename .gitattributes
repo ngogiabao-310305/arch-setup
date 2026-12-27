@@ -1,1 +1,1 @@
-templates/dms-overlay/layout.patch -whitespace
+templates/dms-overlay/*.patch -whitespace

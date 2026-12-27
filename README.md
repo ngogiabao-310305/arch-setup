@@ -36,6 +36,8 @@ cd ~/arch-setup
 bash post-install.sh
 ```
 
+For a new profile, use `bash post-install.sh --blue-layout` in place of the last command to start with the light blue palette, translucent popups, rounded bar and compact dock. Existing DMS settings and session files are preserved. Install the DMS overlay below for the matching menu and label backgrounds.
+
 Use `--all` to select every software group or `--dry-run` to preview the commands. Community AUR packages may require review. The second stage links repository-owned configuration with GNU Stow and saves conflicting regular files under `~/.dotfiles-backup/`. DMS keeps generated Hyprland configuration in `~/.config/hypr/dms/`.
 
 ### Enable direct Secure Boot
@@ -63,7 +65,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 - Hold **Super** and scroll to browse workspaces in either direction. Slow scrolling moves in shorter increments, while faster scrolling travels farther per turn. Workspaces **1–10** stay available while empty. If you pause between workspaces, the preview stays in place until you release **Super**. Desktop setup builds the wheel plugin, which was verified with Hyprland **0.57.2**. After a Hyprland upgrade, rebuild it with `bash scripts/build-workspace-wheel.sh` and sign in again. The basic wheel shortcut works without the plugin.
 - Hold **Ctrl + Shift** and scroll up over a tiled window to enlarge it or down to shrink it. Move the pointer to another tile while holding the keys to transfer the zoom level and return the previous window to its tile. Release either key at or above halfway to maximize the selected window, or below halfway to restore its original size. Desktop setup builds this plugin. After a Hyprland upgrade, run `bash scripts/build-window-wheel-zoom.sh` and sign in again.
 - DMS dashboard → **Updates** launches separate Arch and Kali update dialogs. Enable **System Updates** in DMS plugin settings if the tab is hidden.
-- The DMS overlay contains the reference layout, grouped rows in the focused window menu, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. For Dux Shell **v2.1.2**, install the overlay with `bash scripts/install-dms-overlay.sh`. The installer checks the pinned source revision and stops when a local overlay already exists. Restart DMS after a successful installation.
+- The DMS overlay contains the reference layout, grouped rows in the focused window menu, audio controls, palette editor, Qt palette sync, window overview and settings adjustments. The Calendar card displays local tasks even without a calendar backend. On Dux Shell **v2.1.2** or **v2.2.1**, install the overlay with `bash scripts/install-dms-overlay.sh`. Both launchers use the pinned v2.1.2 UI and its matching shared controls. The installer verifies the source revision, applies both patches, and stops if a local overlay already exists. Restart DMS after a successful installation.
 - With the overlay, the lock screen starts with just the wallpaper. Click or press a key to reveal the widgets and password field. The first key only reveals the field. Clicking empty space clears the entry and hides the widgets. Use `Super + X` for power options while locked.
 - CPU and memory usage refresh every 3 seconds in Power Saver, 2 seconds in Balanced and 1 second in Performance or while the monitor is open. Memory use follows Linux `MemTotal - MemAvailable`. The default bar keeps its rounded corners when windows are maximized. For an existing bar, turn off **Maximize detection** in DMS.
 - The overlay reads the Intel CPU package sensor directly when `coretemp` is available. The display samples once per second while a CPU widget is active and every two seconds in power-saver mode. Systems without a readable Intel package sensor use the standard DMS reading.
@@ -123,14 +125,17 @@ The importer creates one standalone Kali VM with user-mode NAT, no port forwardi
 
 ## Back up and recover
 
-Mount the data partition of your external drive. Run the backups as your desktop user. GPG prompts for a new archive passphrase and prompts again to read-verify the result.
+Use `lsblk -f` to identify the mounted USB data partition. Set `backup_dir` to an existing writable directory on it. The example label and directory are placeholders. Run the script as your desktop user and keep the GPG passphrase separate from the USB. Each archive is decrypted and checked before its final name is assigned.
 
 ```bash
-bash scripts/backup-to-usb.sh "/run/media/$USER/ARCH_BACKUP" personal
-bash scripts/backup-to-usb.sh "/run/media/$USER/ARCH_BACKUP" efi
+backup_dir="/run/media/$USER/YOUR_USB_LABEL/Backups"
+bash scripts/backup-to-usb.sh "$backup_dir" config
+bash scripts/backup-to-usb.sh "$backup_dir" efi
 ```
 
-Personal backup covers selected home directories and desktop config. EFI backup covers the mounted ESP. Snapper covers the root subvolume. Protect your LUKS header, signing key, VM disks and Docker volumes independently if you need to recover them after disk failure. Use a separate drive when possible.
+The `config` archive includes the local `~/arch-setup` checkout, desktop settings, session layout, Hyprland plugins and DMS overlay. Back up any external symlink targets separately if you cloned elsewhere. Use `personal` in place of `config` to include common personal folders too. Review [the file list](scripts/backup-to-usb.sh) before use.
+
+EFI backup covers the mounted ESP. Snapper covers the root subvolume. Protect your LUKS header, signing key, VM disks and Docker volumes independently if you need to recover them after disk failure. Use a separate drive when possible.
 
 ```bash
 gpg --decrypt /path/to/arch-efi-backup.tar.gz.gpg | tar -tzf -

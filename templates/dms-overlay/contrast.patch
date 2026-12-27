@@ -1,0 +1,1156 @@
+--- /dev/null
++++ b/Common/ReadablePanel.qml
+@@ -0,0 +1,18 @@
++import QtQuick
++import qs.Common
++
++// Non-interactive backing for content that otherwise sits directly over the desktop.
++Rectangle {
++    id: panel
++
++    property real inset: Theme.spacingXS
++    property real rounding: Theme.cornerRadiusL
++    property bool floating: Theme.isFloatingWindow(panel) ?? false
++    property bool showPanel: true
++
++    anchors.fill: parent
++    anchors.margins: inset
++    radius: Math.max(0, Math.min(rounding, width / 2, height / 2))
++    visible: showPanel && (floating ? Theme.floatingWindowTransparency : Theme.popupTransparency) < 0.95
++    color: floating ? Theme.floatingWindowNestedSurface : Theme.ccPillInactiveBg
++}
+--- a/Common/Theme.qml
++++ b/Common/Theme.qml
+@@ -680,6 +680,13 @@
+         }
+     }
+ 
++    readonly property var navigationTiles: ({
++        base: ccPillInactiveBg,
++        text: surfaceText,
++        active: ccTileActiveBg,
++        activeText: ccTileActiveText
++    })
++
+     readonly property color ccPillInactiveBg: transparentBlurLayers ? withAlpha(cardSurface, 0.08) : nestedSurface
+     readonly property color ccIconBoxInactiveBg: transparentBlurLayers ? withAlpha(chipSurfaceNested, 0.16) : foregroundColor(chipSurfaceNested)
+ 
+--- a/DCommon/Session/PowerMenuView.qml
++++ b/DCommon/Session/PowerMenuView.qml
+@@ -179,6 +179,16 @@
+         }
+     }
+ 
++    Rectangle {
++        anchors.fill: hint
++        anchors.margins: -Style.spacingXS
++        anchors.leftMargin: -Style.spacingM
++        anchors.rightMargin: -Style.spacingM
++        visible: hint.visible && root.color.a < 0.95
++        color: Style.nestedSurface
++        radius: height / 2
++    }
++
+     Row {
+         id: hint
+         anchors.top: buttons.bottom
+--- a/DCommon/Widgets/DDialog.qml
++++ b/DCommon/Widgets/DDialog.qml
+@@ -198,6 +198,14 @@
+                 onCloseRequested: root.rejected()
+             }
+ 
++            Rectangle {
++                anchors.fill: scroll
++                anchors.margins: -Math.min(Style.spacingS, root.padding / 2)
++                visible: root.embedded && scroll.contentHeight > 2 * root.focusPadding && header.useTiles
++                radius: Style.cornerRadiusL
++                color: header.backing
++            }
++
+             DFlickable {
+                 id: scroll
+ 
+--- a/DCommon/Widgets/DFilterChips.qml
++++ b/DCommon/Widgets/DFilterChips.qml
+@@ -88,7 +88,7 @@
+             property string tooltip: typeof modelData === "object" ? (modelData.tooltip || "") : ""
+             property string leadingIcon: typeof modelData === "object" ? (modelData.icon || "") : ""
+             property bool showCount: root.showCounts && count > 0
+-            readonly property color contentColor: !enabled ? Style.onSurface_38 : selected ? Style.onSecondaryContainer : Style.onSurfaceVariant
++            readonly property color contentColor: !enabled ? Style.onSurface_38 : selected ? (tiles?.activeText ?? Style.onSecondaryContainer) : Style.onSurfaceVariant
+ 
+             readonly property bool hasCheck: root.showCheck && selected
+             readonly property bool hasLeadingIcon: hasCheck || leadingIcon !== ""
+@@ -106,7 +106,13 @@
+                 }
+             }
+ 
+-            color: selected ? (enabled ? Style.secondaryContainer : Style.onSurface_12) : "transparent"
++            readonly property bool floating: Style.isFloatingWindow(chip) ?? false
++            readonly property var tiles: (floating ? Style.floatingWindowTransparency : Style.popupTransparency) < 0.95 ? Style.theme?.navigationTiles : null
++            color: {
++                if (selected)
++                    return enabled ? (tiles?.active ?? Style.secondaryContainer) : Style.onSurface_12;
++                return tiles ? Style.foregroundColor(Style.cardSurface, floating) : "transparent";
++            }
+             border.width: selected ? 0 : Style.outlineWidth
+             border.color: enabled ? Style.outlineVariant : Style.onSurface_38
+ 
+--- a/DCommon/Widgets/DNavigationBar.qml
++++ b/DCommon/Widgets/DNavigationBar.qml
+@@ -12,6 +12,8 @@
+     property int currentIndex: -1
+     property int orientation: Qt.Horizontal
+     property bool editable: false
++    // Optional foreground tiles for a navigation bar over a transparent surface.
++    property var tilePalette: null
+     property bool evenlySpaced: true
+     readonly property bool vertical: orientation === Qt.Vertical
+     readonly property int count: destinations.count
+@@ -188,6 +190,9 @@
+                     required property int index
+                     required property var modelData
+                     readonly property bool selected: root.currentIndex === index
++                    readonly property color tileInk: root.tilePalette ? (selected ? root.tilePalette.activeText : root.tilePalette.text) : Style.onSelectedContainer
++                    color: root.tilePalette ? (selected ? root.tilePalette.active : root.tilePalette.base) : "transparent"
++                    radius: root.tilePalette ? Math.min(Style.cornerRadiusXL, height / 2, width / 2) : Style.cornerRadiusM
+                     implicitHeight: Math.max(Style.navigationHeight, Style.navigationVerticalPadding * 2 + Style.navigationIndicatorHeight + Style.spacingXS + label.implicitHeight)
+                     width: root.vertical ? root.width : root.evenlySpaced ? Math.max(Style.navigationItemMinWidth, (root.width - root.spacing * (root.count - 1)) / Math.max(1, root.count)) : Style.navigationItemMinWidth
+                     height: root.vertical && root.evenlySpaced ? Math.max(root.destinationHeight, (root.height - root.spacing * (root.count - 1)) / Math.max(1, root.count)) : root.destinationHeight
+@@ -204,7 +209,7 @@
+                         width: Style.navigationIndicatorWidth
+                         height: Style.navigationIndicatorHeight
+                         radius: Style.fullRadius(width, height)
+-                        color: destination.selected ? Style.selectedContainer : "transparent"
++                        color: !root.tilePalette && destination.selected ? Style.selectedContainer : "transparent"
+ 
+                         Behavior on color {
+                             enabled: !Style.reduceMotion && Style.currentAnimationSpeed !== Style.AnimationSpeed.None
+@@ -229,7 +234,7 @@
+                         name: destination.modelData?.icon ?? ""
+                         size: Style.iconSize
+                         filled: destination.selected
+-                        color: destination.selected ? Style.onSelectedContainer : Style.onSurfaceVariant
++                        color: root.tilePalette ? destination.tileInk : (destination.selected ? Style.onSelectedContainer : Style.onSurfaceVariant)
+                         visible: !editButton.revealed
+                     }
+ 
+@@ -243,7 +248,7 @@
+                         font.weight: Style.fontWeightMedium
+                         horizontalAlignment: Text.AlignHCenter
+                         wrapMode: Text.Wrap
+-                        color: destination.selected ? Style.secondary : Style.onSurfaceVariant
++                        color: root.tilePalette ? destination.tileInk : (destination.selected ? Style.secondary : Style.onSurfaceVariant)
+                     }
+ 
+                     StyledButton {
+@@ -262,7 +267,7 @@
+                             anchors.centerIn: parent
+                             name: "edit"
+                             size: Style.iconSize
+-                            color: Style.onSelectedContainer
++                            color: destination.tileInk
+                             visible: editButton.revealed
+                         }
+ 
+--- a/DCommon/Widgets/DTabBar.qml
++++ b/DCommon/Widgets/DTabBar.qml
+@@ -80,6 +80,9 @@
+                 }
+                 readonly property real contentWidth: contentCol.implicitWidth
+                 radius: Style.cornerRadiusM
++                readonly property bool floating: Style.isFloatingWindow(tabBar) ?? false
++                color: (floating ? Style.floatingWindowTransparency : Style.popupTransparency) < 0.95
++                    ? Style.foregroundColor(Style.cardSurface, floating) : "transparent"
+ 
+                 width: tabBar.equalWidthTabs ? Math.max(0, tabBar.width - tabBar.spacing * Math.max(0, tabRepeater.count - 1)) / Math.max(1, tabRepeater.count) : Math.max(contentCol.implicitWidth + Style.spacingXL, Style.tabMinWidth)
+                 height: Math.max(tabBar.tabHeight - Style.tabIndicatorHeight, contentCol.implicitHeight + Style.spacingXS * 2)
+--- a/DCommon/Widgets/DWindowHeader.qml
++++ b/DCommon/Widgets/DWindowHeader.qml
+@@ -34,10 +34,25 @@
+     LayoutMirroring.enabled: I18n.isRtl
+     LayoutMirroring.childrenInherit: true
+ 
++    readonly property bool floating: Style.isFloatingWindow(root) ?? false
++    readonly property bool useTiles: (floating ? Style.floatingWindowTransparency : Style.popupTransparency) < 0.95
++    readonly property color backing: floating ? Style.floatingWindowNestedSurface : Style.nestedSurface
++
++    Rectangle {
++        visible: root.useTiles && !root.collapsed && titleColumn.visible && root.title.length > 0
++        width: Math.min(titleColumn.width + root.titleGap, Math.max(titleLabel.paintedWidth, subtitleLabel.paintedWidth) + 2 * Style.spacingL)
++        height: Math.min(root.height, Math.max(Style.buttonHeightXS, titleColumn.height + Style.spacingS))
++        x: root.centered ? (root.width - width) / 2 : titleColumn.x - (root.edgeInset > 0 ? root.edgeInset / 2 : Style.spacingM)
++        anchors.verticalCenter: parent.verticalCenter
++        radius: Math.min(Style.cornerRadiusL, height / 2)
++        color: root.backing
++    }
++
+     component WindowButton: DActionButton {
+         buttonSize: Style.buttonHeightXS
+         iconSize: Style.iconSizeSmall
+         iconColor: Style.onSurfaceVariant
++        backgroundColor: root.useTiles ? root.backing : "transparent"
+     }
+ 
+     MouseArea {
+@@ -61,6 +76,7 @@
+ 
+         StyledText {
+             width: parent.width
++            id: titleLabel
+             text: root.title
+             font.pixelSize: root.titleFontSize
+             font.weight: root.titleWeight
+@@ -72,6 +88,7 @@
+ 
+         StyledText {
+             width: parent.width
++            id: subtitleLabel
+             text: root.subtitle
+             font.pixelSize: Style.fontSizeSmall
+             color: Style.surfaceTextMedium
+--- a/Modals/Clipboard/ClipboardContent.qml
++++ b/Modals/Clipboard/ClipboardContent.qml
+@@ -273,6 +273,8 @@
+             }
+ 
+             StyledText {
++                ReadablePanel { z: -1; inset: -Theme.spacingS }
++
+                 text: !clipboardContent.modal.clipboardAvailable ? I18n.tr("Connecting to clipboard service...") : clipboardContent.modal.activeTab === "saved" ? I18n.tr("No saved clipboard entries") : I18n.tr("No recent clipboard entries found")
+                 anchors.centerIn: parent
+                 font.pixelSize: Theme.fontSizeMedium
+--- a/Modals/Clipboard/ClipboardHeader.qml
++++ b/Modals/Clipboard/ClipboardHeader.qml
+@@ -10,6 +10,10 @@
+ 
+     implicitHeight: actions.implicitHeight
+ 
++    ReadablePanel {
++        inset: 0
++    }
++
+     ClipboardActions {
+         id: actions
+         anchors.fill: parent
+--- a/Modals/Common/DModalHost.qml
++++ b/Modals/Common/DModalHost.qml
+@@ -847,6 +847,17 @@
+                             z: 100
+                         }
+ 
++                        ReadablePanel {
++                            floating: true
++                            inset: Theme.spacingS
++                            showPanel: [
++                                "dms:wifi-qrcode", "dms:confirm-modal",
++                                "dms:bluetooth-pairing", "dms:network-info", "dms:network-info-wired",
++                                "dms:power-profiles", "dms:qr-generator",
++                                "dms:icc-profile-info"
++                            ].includes(root.layerNamespace)
++                        }
++
+                         FocusScope {
+                             anchors.fill: parent
+                             focus: root.shouldBeVisible
+--- a/Modals/DLauncherV2/ResultsList.qml
++++ b/Modals/DLauncherV2/ResultsList.qml
+@@ -638,6 +638,10 @@
+         width: emptyColumn.implicitWidth
+         height: emptyColumn.implicitHeight
+ 
++        ReadablePanel {
++            inset: -Theme.spacingM
++        }
++
+         Column {
+             id: emptyColumn
+             spacing: Theme.spacingM
+--- a/Modals/DLauncherV2/SectionHeader.qml
++++ b/Modals/DLauncherV2/SectionHeader.qml
+@@ -49,6 +49,10 @@
+ 
+     readonly property string categoryLabel: controller?.appCategory || (controller?.appCategories?.[0] ?? "")
+ 
++    ReadablePanel {
++        inset: 0
++    }
++
+     Item {
+         id: labelArea
+         anchors.left: parent.left
+--- a/Modals/DLauncherV2/SpotlightLauncherContent.qml
++++ b/Modals/DLauncherV2/SpotlightLauncherContent.qml
+@@ -391,8 +391,14 @@
+         height: _visible ? mesgText.implicitHeight + Theme.spacingS * 2 : 0
+         visible: _visible && !root.editMode
+ 
++        ReadablePanel {
++            inset: 0
++        }
++
+         StyledText {
+             id: mesgText
++            leftPadding: Theme.spacingM
++            rightPadding: Theme.spacingM
+             anchors.left: parent.left
+             anchors.right: parent.right
+             anchors.top: parent.top
+--- a/Modals/DisplayConfirmationModal.qml
++++ b/Modals/DisplayConfirmationModal.qml
+@@ -67,6 +67,10 @@
+                 event.accepted = true;
+             }
+ 
++            ReadablePanel {
++                inset: Theme.spacingS
++            }
++
+             Column {
+                 id: mainColumn
+                 anchors.left: parent.left
+--- a/Modals/KeybindsContent.qml
++++ b/Modals/KeybindsContent.qml
+@@ -588,6 +588,7 @@
+ 
+                 DActionButton {
+                     visible: content.showFloatingToggle
++                    backgroundColor: Theme.foregroundColor(Theme.cardSurface, content.floating)
+                     buttonSize: Theme.iconButtonSize
+                     iconName: content.floating ? "close_fullscreen" : "open_in_new"
+                     tooltipText: content.floating ? I18n.tr("Dock window") : I18n.tr("Open as window")
+@@ -618,7 +619,8 @@
+                         width: sidebarCol.width
+                         implicitHeight: Theme.menuItemHeight
+                         isSelected: content.selectedCategory === "All"
+-                        surfaceColor: "transparent"
++                        surfaceColor: Theme.foregroundColor(Theme.cardSurface, content.floating)
++                        color: isSelected || visualFocus ? Theme.ccTileActiveBg : surfaceColor
+                         border.width: 0
+                         radius: Theme.cornerRadiusFull
+                         topLeftRadius: Theme.cornerRadiusFull
+@@ -637,12 +639,12 @@
+                             DIcon {
+                                 name: "apps"
+                                 size: Theme.iconSizeSmall
+-                                color: allTab.contentColor
++                                color: allTab.isSelected || allTab.visualFocus ? Theme.ccTileActiveText : allTab.contentColor
+                             }
+ 
+                             StyledText {
+                                 text: I18n.tr("All")
+-                                color: allTab.contentColor
++                                color: allTab.isSelected || allTab.visualFocus ? Theme.ccTileActiveText : allTab.contentColor
+                                 font.weight: allTab.isSelected ? Theme.fontWeightMedium : Theme.fontWeight
+                                 Layout.fillWidth: true
+                                 elide: Text.ElideRight
+@@ -671,7 +673,8 @@
+                             width: sidebarCol.width
+                             implicitHeight: Theme.menuItemHeight
+                             isSelected: content.selectedCategory === catTab.catName
+-                            surfaceColor: "transparent"
++                            surfaceColor: Theme.foregroundColor(Theme.cardSurface, content.floating)
++                            color: isSelected || visualFocus ? Theme.ccTileActiveBg : surfaceColor
+                             border.width: 0
+                             radius: Theme.cornerRadiusFull
+                             topLeftRadius: Theme.cornerRadiusFull
+@@ -690,12 +693,12 @@
+                                 DIcon {
+                                     name: content.getCategoryIcon(catTab.catName)
+                                     size: Theme.iconSizeSmall
+-                                    color: catTab.contentColor
++                                    color: catTab.isSelected || catTab.visualFocus ? Theme.ccTileActiveText : catTab.contentColor
+                                 }
+ 
+                                 StyledText {
+                                     text: I18n.tr(catTab.catName)
+-                                    color: catTab.contentColor
++                                    color: catTab.isSelected || catTab.visualFocus ? Theme.ccTileActiveText : catTab.contentColor
+                                     font.weight: catTab.isSelected ? Theme.fontWeightMedium : Theme.fontWeight
+                                     Layout.fillWidth: true
+                                     elide: Text.ElideRight
+@@ -748,21 +751,30 @@
+                             readonly property var sectionCatInfo: content.dataModel.byCategory[sectionCatName]
+ 
+                             // Section Header
+-                            RowLayout {
++                            Rectangle {
+                                 width: parent.width
+-                                spacing: Theme.spacingS
+-
+-                                DIcon {
+-                                    name: content.getCategoryIcon(sectionCol.sectionCatName)
+-                                    size: Theme.iconSizeMedium
+-                                    color: Theme.primary
+-                                }
++                                height: shortcutHeading.implicitHeight + Theme.spacingM
++                                radius: Theme.cornerRadiusL
++                                color: Theme.foregroundColor(Theme.cardSurface, content.floating)
++                                RowLayout {
++                                    id: shortcutHeading
++                                    anchors.left: parent.left
++                                    anchors.leftMargin: Theme.spacingM
++                                    anchors.verticalCenter: parent.verticalCenter
++                                    spacing: Theme.spacingS
++
++                                    DIcon {
++                                        name: content.getCategoryIcon(sectionCol.sectionCatName)
++                                        size: Theme.iconSizeMedium
++                                        color: Theme.primary
++                                    }
+ 
+-                                StyledText {
+-                                    text: I18n.tr(sectionCol.sectionCatName)
+-                                    font.pixelSize: Theme.fontSizeMedium
+-                                    font.weight: Theme.fontWeightMedium
+-                                    color: Theme.primary
++                                    StyledText {
++                                        text: I18n.tr(sectionCol.sectionCatName)
++                                        font.pixelSize: Theme.fontSizeMedium
++                                        font.weight: Theme.fontWeightMedium
++                                        color: Theme.primary
++                                    }
+                                 }
+                             }
+ 
+@@ -781,6 +793,11 @@
+                                     // Subcategory Title (if not _root)
+                                     StyledText {
+                                         visible: subcatCol.subcatName !== "_root"
++                                        leftPadding: Theme.spacingM
++                                        rightPadding: Theme.spacingM
++                                        topPadding: Theme.spacingXS
++                                        bottomPadding: Theme.spacingXS
++                                        ReadablePanel { inset: 0; z: -1 }
+                                         text: I18n.tr(subcatCol.subcatName)
+                                         font.pixelSize: Theme.fontSizeSmall
+                                         font.weight: Theme.fontWeightMedium
+@@ -827,8 +844,15 @@
+                 }
+             }
+ 
++            ReadablePanel {
++                anchors.fill: shortcutEmpty
++                inset: -Theme.spacingL
++                showPanel: shortcutEmpty.visible
++            }
++
+             // Empty State
+             Column {
++                id: shortcutEmpty
+                 anchors.centerIn: parent
+                 spacing: Theme.spacingM
+                 visible: content.dataModel.totalCount === 0
+--- a/Modals/MuxModal.qml
++++ b/Modals/MuxModal.qml
+@@ -277,6 +277,8 @@
+                 width: parent.width
+                 height: 40
+ 
++                ReadablePanel { inset: 0 }
++
+                 StyledText {
+                     anchors.left: parent.left
+                     anchors.leftMargin: Theme.spacingS
+@@ -403,7 +405,7 @@
+                                 width: parent.width
+                                 height: 64
+                                 radius: Theme.cornerRadius
+-                                color: muxModal.selectedIndex === index ? Theme.selectedContainer : (sessionMouse.containsMouse ? Theme.cardSurface : Theme.withAlpha(Theme.cardSurface, 0))
++                                color: muxModal.selectedIndex === index ? Theme.selectedContainer : (sessionMouse.containsMouse ? Theme.foregroundColor(Theme.chipSurface, true) : Theme.floatingWindowNestedSurface)
+                                 border.width: muxModal.selectedIndex === index || sessionMouse.containsMouse ? Theme.layerOutlineWidth : 0
+                                 border.color: Theme.outlineMedium
+ 
+@@ -525,7 +527,13 @@
+                             height: muxModal.filteredSessions.length === 0 ? 200 : 0
+                             visible: muxModal.filteredSessions.length === 0
+ 
++                            ReadablePanel {
++                                anchors.fill: emptySessions
++                                inset: -Theme.spacingL
++                            }
++
+                             Column {
++                                id: emptySessions
+                                 anchors.centerIn: parent
+                                 spacing: Theme.spacingM
+ 
+--- a/Modals/ProcessListModal.qml
++++ b/Modals/ProcessListModal.qml
+@@ -233,6 +233,8 @@
+ 
+                 DNavigationBar {
+                     id: viewNavigation
++                    tilePalette: Theme.floatingWindowTransparency < 0.95 ? Theme.navigationTiles : null
++                    Layout.leftMargin: Theme.spacingS
+                     Layout.preferredWidth: Theme.navigationRailWidth
+                     Layout.preferredHeight: implicitHeight
+                     Layout.alignment: Qt.AlignTop
+@@ -299,6 +301,19 @@
+                         StyledText {
+                             Layout.fillWidth: true
+                             horizontalAlignment: Text.AlignRight
++                            rightPadding: Theme.spacingM
++                            verticalAlignment: Text.AlignVCenter
++                            Layout.preferredHeight: Theme.buttonHeightXS
++                            elide: Text.ElideRight
++                            ReadablePanel {
++                                z: -1
++                                anchors.fill: undefined
++                                anchors.right: parent.right
++                                anchors.verticalCenter: parent.verticalCenter
++                                width: Math.min(parent.width, parent.paintedWidth + 2 * Theme.spacingM)
++                                height: parent.height
++                                inset: 0
++                            }
+                             text: processesTabLoader.item?.processCountText ?? ""
+                             font.pixelSize: Theme.fontSizeSmall
+                             color: Theme.surfaceVariantText
+@@ -308,7 +323,7 @@
+                             id: lockButton
+                             readonly property bool busy: DgopService.unlocking || DgopService.unlockLoading
+                             iconName: busy ? "" : DgopService.unlocked ? "lock_open" : "lock"
+-                            variant: DgopService.unlocked ? "tonal" : "standard"
++                            variant: DgopService.unlocked ? "filled" : "tonal"
+                             enabled: !DgopService.unlocking
+                             tooltipText: DgopService.unlocked ? I18n.tr("Lock") : I18n.tr("Unlock")
+                             onClicked: DgopService.unlocked ? DgopService.lock() : DgopService.unlock()
+@@ -321,6 +336,7 @@
+                         }
+ 
+                         DIconButton {
++                            variant: "tonal"
+                             iconName: "view_column"
+                             tooltipText: I18n.tr("Columns")
+                             onClicked: columnPicker.present()
+--- a/Modules/ControlCenter/Components/CcDetailBand.qml
++++ b/Modules/ControlCenter/Components/CcDetailBand.qml
+@@ -172,6 +172,11 @@
+                 anchors.top: parent.top
+                 height: CcMetrics.detailHeaderHeight
+ 
++                ReadablePanel {
++                    inset: 0
++                    anchors.bottomMargin: Theme.spacingXS
++                }
++
+                 StyledText {
+                     anchors.left: parent.left
+                     anchors.leftMargin: CcMetrics.rowPaddingH
+--- a/Modules/ControlCenter/Widgets/CcEmptyState.qml
++++ b/Modules/ControlCenter/Widgets/CcEmptyState.qml
+@@ -17,6 +17,10 @@
+     implicitHeight: Math.max(CcMetrics.emptyStateMinHeight, column.implicitHeight + Theme.spacingL * 2)
+     height: implicitHeight
+ 
++    ReadablePanel {
++        inset: Theme.spacingS
++    }
++
+     Column {
+         id: column
+         anchors.centerIn: parent
+--- a/Modules/ControlCenter/Widgets/CcSectionLabel.qml
++++ b/Modules/ControlCenter/Widgets/CcSectionLabel.qml
+@@ -1,8 +1,16 @@
+ import QtQuick
++import qs.Common
+ import qs.Modules.ControlCenter
+ import qs.Modules.Settings.Widgets
+ 
+ SettingsSectionLabel {
++    labelColor: Theme.surfaceText
+     topGap: CcMetrics.sectionLabelTopGap
+-    bottomGap: CcMetrics.sectionLabelBottomGap
++    bottomGap: CcMetrics.sectionLabelBottomGap + Theme.spacingXS
++    ReadablePanel {
++        z: -1
++        inset: 0
++        anchors.topMargin: Theme.spacingXS
++        anchors.bottomMargin: Theme.spacingXS
++    }
+ }
+--- a/Modules/ControlCenter/Widgets/CcWidgetLibrary.qml
++++ b/Modules/ControlCenter/Widgets/CcWidgetLibrary.qml
+@@ -36,6 +36,11 @@
+         anchors.fill: parent
+         anchors.margins: Theme.spacingL
+ 
++        ReadablePanel {
++            anchors.fill: headerRow
++            inset: -Theme.spacingS
++        }
++
+         Row {
+             id: headerRow
+             anchors.top: parent.top
+--- a/Modules/DBar/Widgets/PrivacyIndicator.qml
++++ b/Modules/DBar/Widgets/PrivacyIndicator.qml
+@@ -213,7 +213,7 @@
+         width: tooltipText.contentWidth + Theme.spacingM * 2
+         height: tooltipText.contentHeight + Theme.spacingS * 2
+         radius: Theme.cornerRadius
+-        color: Theme.readableSurface
++        color: Theme.tooltipSurface
+         border.color: Theme.outlineMedium
+         border.width: 1
+         visible: false
+@@ -227,7 +227,7 @@
+             anchors.centerIn: parent
+             text: PrivacyService.getPrivacySummary()
+             font.pixelSize: Theme.barTextSize(barThickness, barConfig?.fontScale, barConfig?.maximizeWidgetText)
+-            color: root.contentColor
++            color: Theme.tooltipText
+         }
+ 
+         Rectangle {
+--- a/Modules/DDash/DDashPopout.qml
++++ b/Modules/DDash/DDashPopout.qml
+@@ -464,6 +464,8 @@
+                         DNavigationBar {
+                             id: tabBar
+ 
++                            spacing: Theme.spacingS
++                            tilePalette: Theme.navigationTiles
+                             width: parent.width
+                             height: parent.height
+                             editable: true
+--- a/Modules/DDash/DashPageTitle.qml
++++ b/Modules/DDash/DashPageTitle.qml
+@@ -41,6 +41,11 @@
+         }
+     }
+ 
++    ReadablePanel {
++        z: -1
++        inset: 0
++    }
++
+     StyledText {
+         anchors.left: titleIcon.right
+         anchors.right: parent.right
+--- a/Modules/DDash/Media/MediaEmptyState.qml
++++ b/Modules/DDash/Media/MediaEmptyState.qml
+@@ -12,7 +12,15 @@
+     readonly property real textSize: Theme.fontSizeXXLarge
+     readonly property color inkColor: Theme.onSurfaceVariant
+ 
++    ReadablePanel {
++        anchors.fill: undefined
++        anchors.centerIn: parent
++        width: Math.min(root.width, Math.max(sleepingCat.width, emptyLabel.paintedWidth) + Theme.spacingXL * 2)
++        height: emptyGroup.height + Theme.spacingL * 2
++    }
++
+     Column {
++        id: emptyGroup
+         anchors.centerIn: parent
+         width: parent.width - Theme.spacingL * 2
+         spacing: Theme.spacingXXS
+@@ -44,6 +52,7 @@
+         }
+ 
+         StyledText {
++            id: emptyLabel
+             width: parent.width
+             text: I18n.tr("No media found.", "Media player empty state when no player is running")
+             color: root.inkColor
+--- a/Modules/DDash/WallpaperTab.qml
++++ b/Modules/DDash/WallpaperTab.qml
+@@ -855,7 +855,7 @@
+                         text: root.wallpaperCount > 0 ? (root.wallpaperCount === 1 ? I18n.tr("%1 wallpaper  •  %2 / %3", "singular, %1 is 1, %2 current page, %3 total pages").arg(root.wallpaperCount).arg(root.currentPage + 1).arg(root.totalPages) : I18n.tr("%1 wallpapers  •  %2 / %3", "plural, %1 is a count, %2 current page, %3 total pages").arg(root.wallpaperCount).arg(root.currentPage + 1).arg(root.totalPages)) : I18n.tr("No wallpapers")
+                         buttonHeight: DashMetrics.wallpaperControlSize
+                         horizontalPadding: Theme.spacingS
+-                        backgroundColor: "transparent"
++                        backgroundColor: Theme.ccPillInactiveBg
+                         textColor: Theme.onSurfaceVariant
+                         onClicked: {
+                             if (root.totalPages <= 1)
+@@ -987,8 +987,11 @@
+             }
+ 
+             StyledText {
+-                width: parent.width
++                width: Math.min(parent.width, implicitWidth + Theme.spacingL * 2)
++                anchors.horizontalCenter: parent.horizontalCenter
+                 height: DashMetrics.wallpaperFilenameHeight
++                verticalAlignment: Text.AlignVCenter
++                ReadablePanel { inset: 0; z: -1 }
+                 text: root.selectedFileName
+                 font.pixelSize: Theme.fontSizeSmall
+                 color: Theme.onSurfaceVariant
+@@ -1080,6 +1083,7 @@
+     }
+ 
+     component FooterButton: DActionButton {
++        backgroundColor: Theme.ccPillInactiveBg
+         anchors.verticalCenter: parent.verticalCenter
+         iconSize: DashMetrics.wallpaperControlIconSize
+         buttonSize: DashMetrics.wallpaperControlSize
+@@ -1087,6 +1091,7 @@
+     }
+ 
+     component SearchButton: DActionButton {
++        backgroundColor: Theme.ccPillInactiveBg
+         anchors.verticalCenter: parent.verticalCenter
+         z: 2
+         iconSize: Theme.iconSizeSmall
+--- a/Modules/Dock/DockContextMenuBase.qml
++++ b/Modules/Dock/DockContextMenuBase.qml
+@@ -149,6 +149,10 @@
+             z: -1
+         }
+ 
++        ReadablePanel {
++            inset: Theme.spacingXS
++        }
++
+         Column {
+             id: menuColumn
+             width: parent.width - Theme.spacingS * 2
+--- a/Modules/Dock/DockEditChrome.qml
++++ b/Modules/Dock/DockEditChrome.qml
+@@ -30,6 +30,10 @@
+         onClicked: mouse => mouse.accepted = true
+     }
+ 
++    ReadablePanel {
++        inset: Theme.spacingXS
++    }
++
+     Row {
+         id: content
+         anchors.centerIn: parent
+--- a/Modules/Lock/Widgets/LockNotificationsWidget.qml
++++ b/Modules/Lock/Widgets/LockNotificationsWidget.qml
+@@ -75,7 +75,7 @@
+         height: Theme.buttonHeightXS
+         width: contentWidth + Theme.spacingM * 2
+         radius: Theme.cornerRadiusM
+-        color: Theme.notificationFloatingSurface
++        color: Theme.notificationForegroundLayers ? Theme.ccPillInactiveBg : Theme.notificationFloatingSurface
+         border.width: Theme.layerOutlineWidth
+         border.color: Theme.outlineVariant
+ 
+@@ -234,7 +234,7 @@
+                 width: countRow.implicitWidth + Theme.spacingL * 2
+                 height: Theme.buttonHeightS
+                 radius: Theme.fullRadius(width, height)
+-                color: Theme.notificationFloatingSurface
++                color: Theme.notificationForegroundLayers ? Theme.ccPillInactiveBg : Theme.notificationFloatingSurface
+                 border.width: Theme.layerOutlineWidth
+                 border.color: Theme.outlineVariant
+                 scale: Math.min(1, parent.width / width, parent.height / height)
+--- a/Modules/Notifications/Center/HistoryNotificationList.qml
++++ b/Modules/Notifications/Center/HistoryNotificationList.qml
+@@ -255,6 +255,7 @@
+             }
+ 
+             NotificationEmptyState {
++                nested: root.nested
+                 parent: historyListView
+                 visible: historyListView.count === 0
+             }
+--- a/Modules/Notifications/Center/KeyboardNavigatedNotificationList.qml
++++ b/Modules/Notifications/Center/KeyboardNavigatedNotificationList.qml
+@@ -200,6 +200,7 @@
+     }
+ 
+     NotificationEmptyState {
++        nested: listView.nested
+         parent: listView
+         visible: listView.count === 0
+     }
+--- a/Modules/Notifications/Center/NotificationEmptyState.qml
++++ b/Modules/Notifications/Center/NotificationEmptyState.qml
+@@ -9,9 +9,17 @@
+     anchors.fill: parent
+     visible: NotificationService.notifications.length === 0
+ 
++    property bool nested: false
++
++    ReadablePanel {
++        showPanel: !root.nested
++        anchors.fill: emptyGroup
++        inset: -Theme.spacingL
++    }
++
+     Column {
++        id: emptyGroup
+         anchors.centerIn: parent
+-        width: parent.width
+         spacing: Theme.spacingM
+ 
+         DIcon {
+--- a/Modules/Notifications/Popup/NotificationPopup.qml
++++ b/Modules/Notifications/Popup/NotificationPopup.qml
+@@ -670,6 +670,15 @@
+             radius: win.connectedFrameMode ? Theme.connectedSurfaceRadius : NotificationMetrics.popupRadius
+             color: "transparent"
+ 
++            // Preserve the transparent outer frame and the notification hit area.
++            Rectangle {
++                anchors.fill: parent
++                anchors.margins: Math.min(Theme.spacingS, NotificationMetrics.cardPadding / 2)
++                radius: Math.max(0, cardSurface.radius - anchors.margins / 2)
++                color: Theme.ccPillInactiveBg
++                visible: Theme.notificationForegroundLayers
++            }
++
+             HoverHandler {
+                 id: cardHoverHandler
+ 
+--- a/Modules/Plugins/WidgetEditorOverlay.qml
++++ b/Modules/Plugins/WidgetEditorOverlay.qml
+@@ -151,7 +151,7 @@
+         width: surfaceRow.implicitWidth + Theme.spacingL * 2
+         height: Theme.buttonHeightM
+         radius: Theme.fullRadius(width, height)
+-        color: Theme.readableSurface
++        color: Theme.popupTransparency < 0.95 ? Theme.ccPillInactiveBg : Theme.readableSurface
+         border.width: Theme.layerOutlineWidth
+         border.color: Theme.outlineMedium
+ 
+--- a/Modules/ProcessList/DisksView.qml
++++ b/Modules/ProcessList/DisksView.qml
+@@ -155,6 +155,8 @@
+                 Layout.alignment: Qt.AlignHCenter
+                 Layout.topMargin: Theme.spacingXL
+                 visible: !root.hasDrives && root.mounts.length === 0
++                ReadablePanel { z: -1; inset: -Theme.spacingS }
++
+                 text: I18n.tr("No mount points found", "empty state in disk mounts list")
+                 font.pixelSize: Theme.fontSizeMedium
+                 color: Theme.surfaceVariantText
+--- a/Modules/ProcessList/ProcessListPopout.qml
++++ b/Modules/ProcessList/ProcessListPopout.qml
+@@ -119,8 +119,17 @@
+                 anchors.margins: PopoutMetrics.contentPadding
+                 spacing: PopoutMetrics.contentGap
+ 
+-                ProcessSystemHeader {
++                Rectangle {
+                     Layout.fillWidth: true
++                    implicitHeight: systemHeader.implicitHeight + Theme.spacingM
++                    radius: Theme.cornerRadiusL
++                    color: Theme.ccPillInactiveBg
++                    ProcessSystemHeader {
++                        id: systemHeader
++                        anchors.fill: parent
++                        anchors.leftMargin: Theme.spacingM
++                        anchors.rightMargin: Theme.spacingM
++                    }
+                 }
+ 
+                 ProcessSummary {
+--- a/Modules/ProcessList/ProcessesView.qml
++++ b/Modules/ProcessList/ProcessesView.qml
+@@ -579,6 +579,8 @@
+ 
+                 StyledText {
+                     anchors.centerIn: parent
++                    ReadablePanel { z: -1; inset: -Theme.spacingS }
++
+                     text: I18n.tr("No matching processes", "empty state in process list")
+                     color: Theme.onSurfaceVariant
+                     visible: processListView.count === 0 && !listSpinner.visible
+--- a/Modules/Settings/Widgets/SettingsSectionLabel.qml
++++ b/Modules/Settings/Widgets/SettingsSectionLabel.qml
+@@ -7,6 +7,7 @@
+     id: root
+ 
+     property string text: ""
++    property color labelColor: Theme.primary
+     property alias actions: actionsRow.data
+     property bool collapsible: false
+     property bool expanded: true
+@@ -57,7 +58,7 @@
+         text: root.text
+         font.pixelSize: Theme.fontSizeMedium
+         font.weight: Theme.fontWeightMedium
+-        color: Theme.primary
++        color: root.labelColor
+         wrapMode: Text.WordWrap
+         horizontalAlignment: Text.AlignLeft
+     }
+--- a/Modules/Toast.qml
++++ b/Modules/Toast.qml
+@@ -124,6 +124,10 @@
+         radius: Theme.windowRadius
+         opacity: presented ? 1 : 0
+ 
++        ReadablePanel {
++            showPanel: ToastService.currentLevel !== ToastService.levelError && ToastService.currentLevel !== ToastService.levelWarn
++        }
++
+         Column {
+             id: toastContent
+ 
+--- a/Widgets/DContextMenu.qml
++++ b/Widgets/DContextMenu.qml
+@@ -329,6 +329,11 @@
+                     yScale: menuContainer.openScale
+                 }
+ 
++                ReadablePanel {
++                    inset: root.menuPadding
++                    rounding: Math.max(0, parent.radius - inset / 2)
++                }
++
+                 property real openScale: root.openState ? 1 : Theme.effectScaleCollapsed
+ 
+                 Behavior on openScale {
+--- a/Widgets/DKeyHints.qml
++++ b/Widgets/DKeyHints.qml
+@@ -19,6 +19,12 @@
+     LayoutMirroring.enabled: I18n.isRtl
+     LayoutMirroring.childrenInherit: true
+ 
++    ReadablePanel {
++        anchors.fill: grid
++        inset: -Theme.spacingXS
++        showPanel: root.hints.length > 0
++    }
++
+     Grid {
+         id: grid
+ 
+--- a/Widgets/DOSD.qml
++++ b/Widgets/DOSD.qml
+@@ -353,6 +353,10 @@
+             shadowEnabled: Theme.elevationEnabled && SettingsData.popoutElevationEnabled && Quickshell.env("DMS_DISABLE_LAYER") !== "true" && Quickshell.env("DMS_DISABLE_LAYER") !== "1"
+         }
+ 
++        ReadablePanel {
++            rounding: root.surfaceRadius
++        }
++
+         MouseArea {
+             id: mouseArea
+             anchors.fill: parent
+--- a/Widgets/DOSDSheet.qml
++++ b/Widgets/DOSDSheet.qml
+@@ -215,6 +215,10 @@
+                 shadowEnabled: Theme.elevationEnabled && SettingsData.popoutElevationEnabled && Quickshell.env("DMS_DISABLE_LAYER") !== "true" && Quickshell.env("DMS_DISABLE_LAYER") !== "1"
+             }
+ 
++            ReadablePanel {
++                rounding: root.surfaceRadius
++            }
++
+             MouseArea {
+                 anchors.fill: parent
+                 acceptedButtons: Qt.AllButtons
+--- a/Widgets/DSlideout.qml
++++ b/Widgets/DSlideout.qml
+@@ -306,6 +306,12 @@
+                 anchors.left: root.slideFromLeft ? parent.left : undefined
+                 width: root.alignedWidth
+ 
++                ReadablePanel {
++                    anchors.fill: headerColumn
++                    inset: -Theme.spacingXS
++                    showPanel: headerColumn.visible
++                }
++
+                 Column {
+                     id: headerColumn
+                     anchors.top: parent.top
+--- a/translations/poexports/vi.json
++++ b/translations/poexports/vi.json
+@@ -10444,5 +10444,194 @@
+   },
+   "• yyyy - Year (2024)": {
+     "• yyyy - Year (2024)": "• yyyy - Năm (2026)"
++  },
++  "Interface text colors": {
++    "Interface text colors": "Màu chữ giao diện"
++  },
++  "File dialog text color": {
++    "File dialog text color": "Màu chữ hộp thoại"
++  },
++  "Editing text colors for light mode.": {
++    "Editing text colors for light mode.": "Đang chỉnh màu chữ cho chế độ sáng."
++  },
++  "Editing text colors for dark mode.": {
++    "Editing text colors for dark mode.": "Đang chỉnh màu chữ cho chế độ tối."
++  },
++  "Secondary text and notification status": {
++    "Secondary text and notification status": "Chữ phụ và trạng thái thông báo"
++  },
++  "Main text in panels and lists": {
++    "Main text in panels and lists": "Chữ chính trên bảng và danh sách"
++  },
++  "Text on primary buttons": {
++    "Text on primary buttons": "Chữ trên nút dùng màu chính"
++  },
++  "Title bar text": {
++    "Title bar text": "Chữ trên thanh tiêu đề"
++  },
++  "Applies to GTK 3 save dialogs. Reopen the app to see the new color.": {
++    "Applies to GTK 3 save dialogs. Reopen the app to see the new color.": "Áp dụng cho hộp thoại lưu file GTK 3. Mở lại ứng dụng để thấy màu mới."
++  },
++  "Choose color…": {
++    "Choose color…": "Chọn màu…"
++  },
++  "Use theme color": {
++    "Use theme color": "Theo theme"
++  },
++  "Title bar text color": {
++    "Title bar text color": "Màu chữ thanh tiêu đề"
++  },
++  "Fan mode": {
++    "Fan mode": "Chế độ quạt"
++  },
++  "Choose a cooling and performance mode": {
++    "Choose a cooling and performance mode": "Chọn mức làm mát và hiệu năng"
++  },
++  "Quiet": {
++    "Quiet": "Yên tĩnh"
++  },
++  "Fan profile": {
++    "Fan profile": "Mức quạt"
++  },
++  "Adjust cooling and power consumption.": {
++    "Adjust cooling and power consumption.": "Đổi chế độ làm mát và mức tiêu thụ điện."
++  },
++  "The power profiles service is unavailable.": {
++    "The power profiles service is unavailable.": "Dịch vụ chế độ nguồn chưa sẵn sàng."
++  },
++  "Could not apply the selected profile.": {
++    "Could not apply the selected profile.": "Máy chưa áp dụng được chế độ đã chọn."
++  },
++  "Capture and record": {
++    "Capture and record": "Chụp và quay"
++  },
++  "Screen capture and recording": {
++    "Screen capture and recording": "Chụp và quay màn hình"
++  },
++  "Show desktop": {
++    "Show desktop": "Hiện màn hình chính"
++  },
++  "Start or save a recording": {
++    "Start or save a recording": "Bắt đầu hoặc lưu phiên quay"
++  },
++  "Could not open the Wayland display.": {
++    "Could not open the Wayland display.": "Không mở được màn hình Wayland."
++  },
++  "Drag to move": {
++    "Drag to move": "Kéo để di chuyển"
++  },
++  "Capture": {
++    "Capture": "Chụp"
++  },
++  "Record screen": {
++    "Record screen": "Quay"
++  },
++  "Cancel": {
++    "Cancel": "Hủy"
++  },
++  "Save": {
++    "Save": "Lưu"
++  },
++  "Could not save the capture panel position": {
++    "Could not save the capture panel position": "Không lưu được vị trí thanh chụp và quay"
++  },
++  "Resume recording": {
++    "Resume recording": "Quay tiếp"
++  },
++  "Starting…": {
++    "Starting…": "Đang mở…"
++  },
++  "Recording": {
++    "Recording": "Đang quay"
++  },
++  "Saving…": {
++    "Saving…": "Đang lưu…"
++  },
++  "Could not open the screenshot selector": {
++    "Could not open the screenshot selector": "Không mở được vùng chụp"
++  },
++  "Hyprland has no focused display.": {
++    "Hyprland has no focused display.": "Hyprland chưa chọn màn hình."
++  },
++  "Could not start recording": {
++    "Could not start recording": "Không bắt đầu quay được"
++  },
++  "Could not control the recording": {
++    "Could not control the recording": "Không điều khiển được phiên quay"
++  },
++  "Recording saved": {
++    "Recording saved": "Đã lưu video"
++  },
++  "Could not save the recording": {
++    "Could not save the recording": "Không lưu được video"
++  },
++  "The recorder exited without creating a video.": {
++    "The recorder exited without creating a video.": "Bộ quay đã kết thúc mà không tạo video."
++  },
++  "Screen recording": {
++    "Screen recording": "Quay màn hình"
++  },
++  "Replay disabled": {
++    "Replay disabled": "Đã tắt replay"
++  },
++  "Replay enabled": {
++    "Replay enabled": "Đã bật replay"
++  },
++  "Press Super+Alt+S to save the last 60 seconds": {
++    "Press Super+Alt+S to save the last 60 seconds": "Super+Alt+S để lưu 60 giây vừa qua"
++  },
++  "Replay saved": {
++    "Replay saved": "Đã lưu replay"
++  },
++  "Replay is disabled": {
++    "Replay is disabled": "Replay chưa bật"
++  },
++  "Press Super+Alt+P to enable replay first": {
++    "Press Super+Alt+P to enable replay first": "Bấm Super+Alt+P để bật trước"
++  },
++  "Usage: record.sh toggle|replay|save": {
++    "Usage: record.sh toggle|replay|save": "Dùng: record.sh toggle|replay|save"
++  },
++  "Camera disabled": {
++    "Camera disabled": "Camera đã TẮT"
++  },
++  "Could not disable the camera": {
++    "Could not disable the camera": "Không tắt được camera"
++  },
++  "Check whether an app is using the camera.": {
++    "Check whether an app is using the camera.": "Có app nào đang dùng camera không?"
++  },
++  "Camera enabled": {
++    "Camera enabled": "Camera đã BẬT"
++  },
++  "Touchpad not found": {
++    "Touchpad not found": "Không tìm thấy touchpad"
++  },
++  "Touchpad enabled": {
++    "Touchpad enabled": "Touchpad đã BẬT"
++  },
++  "Touchpad disabled": {
++    "Touchpad disabled": "Touchpad đã TẮT"
++  },
++  "Toggle replay": {
++    "Toggle replay": "Bật hoặc tắt Replay"
++  },
++  "Save replay": {
++    "Save replay": "Lưu Replay"
++  },
++  "● Replay on": {
++    "● Replay on": "● Đang chạy Replay"
++  },
++  "Stop replay": {
++    "Stop replay": "Tắt Replay"
++  },
++  "Saving replay…": {
++    "Saving replay…": "Đang lưu Replay…"
++  },
++  "Unlock the session before starting replay.": {
++    "Unlock the session before starting replay.": "Mở khóa máy trước khi bật Replay."
++  },
++  "The recorder did not respond in time.": {
++    "The recorder did not respond in time.": "Bộ quay không phản hồi kịp thời."
+   }
+ }

@@ -10,3 +10,6 @@ hl.config({
 		rounding = 12,
 	},
 })
+
+hl.layer_rule({ match = { namespace = "^dms:dankisland$" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "^dms:bar$" }, xray = true })

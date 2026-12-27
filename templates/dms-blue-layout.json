@@ -1,0 +1,214 @@
+{
+  "currentThemeName": "custom",
+  "currentThemeCategory": "custom",
+  "popupTransparency": 0.3,
+  "foregroundLayerTransparency": 0.95,
+  "blurForegroundLayers": true,
+  "blurEnabled": false,
+  "barConfigs": [
+    {
+      "id": "default",
+      "name": "Main Bar",
+      "enabled": true,
+      "position": 0,
+      "screenPreferences": [
+        "all"
+      ],
+      "spacing": 2,
+      "transparency": 1,
+      "bottomGap": 0,
+      "followInterfaceStyle": true,
+      "borderColor": "primary",
+      "borderEnabled": true,
+      "borderOpacity": 1,
+      "borderThickness": 4,
+      "leftWidgets": [
+        "launcherButton",
+        "workspaceSwitcher",
+        "focusedWindow"
+      ],
+      "centerWidgets": [
+        "music",
+        "clock",
+        "weather"
+      ],
+      "rightWidgets": [
+        "systemTray",
+        "clipboard",
+        "cpuUsage",
+        "memUsage",
+        "notificationButton",
+        "battery",
+        {
+          "id": "controlCenterButton",
+          "enabled": true,
+          "showMicIcon": true,
+          "showMicPercent": false,
+          "showBrightnessIcon": false,
+          "showBrightnessPercent": false,
+          "showBatteryIcon": false,
+          "showPrinterIcon": false
+        }
+      ],
+      "innerPadding": 10,
+      "barInsetPadding": 48,
+      "barLengthMode": "percent",
+      "barLengthPercent": 85,
+      "surfaceColor": "custom",
+      "surfaceCustomColor": "#00b0ff",
+      "widgetTransparency": 1,
+      "squareCorners": false,
+      "widgetStyle": "pills",
+      "maximizeDetection": false,
+      "widgetPadding": 10,
+      "attachToScreenEdge": false
+    }
+  ],
+  "dockConfigs": [
+    {
+      "id": "dock",
+      "name": "Dock",
+      "enabled": true,
+      "position": 1,
+      "screenPreferences": [
+        "all"
+      ],
+      "spacing": 10,
+      "transparency": 1,
+      "bottomGap": 0,
+      "followInterfaceStyle": true,
+      "borderColor": "primary",
+      "borderEnabled": true,
+      "borderOpacity": 0.5,
+      "borderThickness": 4,
+      "mode": "compact",
+      "iconSize": 35,
+      "itemSpacing": 10,
+      "margin": 8,
+      "autoHide": true,
+      "smartAutoHide": false,
+      "groupByApp": false,
+      "indicatorStyle": "circle",
+      "launcherEnabled": true
+    }
+  ],
+  "controlCenterWidgets": [
+    {
+      "id": "user",
+      "enabled": true,
+      "w": 5,
+      "h": 1,
+      "background": true
+    },
+    {
+      "id": "settings",
+      "enabled": true,
+      "w": 1,
+      "h": 1,
+      "small": true
+    },
+    {
+      "id": "lock",
+      "enabled": true,
+      "w": 1,
+      "h": 1,
+      "small": true
+    },
+    {
+      "id": "power",
+      "enabled": true,
+      "w": 1,
+      "h": 1,
+      "small": true
+    },
+    {
+      "id": "brightnessSlider",
+      "enabled": true,
+      "w": 4,
+      "h": 1,
+      "small": true
+    },
+    {
+      "id": "volumeSlider",
+      "enabled": true,
+      "w": 4,
+      "h": 1,
+      "small": true
+    },
+    {
+      "id": "wifi",
+      "enabled": true,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "id": "bluetooth",
+      "enabled": true,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "id": "audioOutput",
+      "enabled": true,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "id": "audioInput",
+      "enabled": true,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "id": "darkMode",
+      "enabled": true,
+      "w": 2,
+      "h": 1
+    },
+    {
+      "id": "nightMode",
+      "enabled": true,
+      "w": 2,
+      "h": 1
+    },
+    {
+      "id": "doNotDisturb",
+      "enabled": true,
+      "w": 2,
+      "h": 1
+    },
+    {
+      "id": "idleInhibitor",
+      "enabled": true,
+      "w": 2,
+      "h": 1
+    },
+    {
+      "id": "battery",
+      "enabled": true,
+      "w": 4,
+      "h": 1,
+      "batteryStyle": "icon"
+    },
+    {
+      "id": "diskUsage",
+      "enabled": true,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "id": "runningApps",
+      "enabled": true,
+      "w": 7,
+      "h": 1,
+      "small": true
+    },
+    {
+      "id": "edit",
+      "enabled": true,
+      "w": 1,
+      "h": 1,
+      "small": true
+    }
+  ]
+}
