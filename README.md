@@ -40,6 +40,14 @@ Desktop setup installs the system update plugin and sets the volume scroll step 
 
 Use `--all` to select every software group or `--dry-run` to preview the commands. Community AUR packages may require review. The second stage links repository-owned configuration with GNU Stow and saves conflicting regular files under `~/.dotfiles-backup/`. DMS keeps generated Hyprland configuration in `~/.config/hypr/dms/`.
 
+### Shared desktop for additional accounts
+
+Stage 2 also prepares `/etc/skel` for new local accounts created with a home directory. Select Hyprland at login. Shortcuts, helper scripts, DMS update plugin and Hyprland plugins use a shared release under `/usr/local/share/arch-setup/current`. Each account keeps its own DMS settings, wallpaper, bar, dock and keyboard overrides in `~/.config/hypr/dms/binds-user.lua`. Administrative actions still require authorization.
+
+To enroll an existing local account, sign that account out and run `bash scripts/share-desktop.sh USERNAME` from the repository as an administrator. Do not run the full installer again. Conflicting managed files are moved to that user's `~/.local/state/arch-setup-profile/`. Existing DMS settings and plugin preferences are kept. Enable System Updates in DMS if needed.
+
+After updating the checkout or upgrading Hyprland, rerun the command to rebuild the shared plugins and refresh links. The original installer's own Stow profile stays separate. Restart sessions to use the new release. Run `bash scripts/share-desktop.sh --undo USERNAME` to reverse the latest profile changes, or omit USERNAME to reverse the latest skeleton changes. This leaves shared releases in place for other accounts.
+
 ### Enable direct Secure Boot
 
 On a fresh installation, confirm that the LTS kernel boots the encrypted system before preparing the signed UKI. Use the GRUB menu to select LTS if needed.

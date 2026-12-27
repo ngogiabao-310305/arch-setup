@@ -335,6 +335,9 @@ else
 fi
 
 # =============================================================================
+run bash "$REPO_DIR/scripts/share-desktop.sh" ||
+    warn "Shared desktop setup failed. Retry with bash scripts/share-desktop.sh."
+
 step "10. Take a post-install snapshot"
 # =============================================================================
 run sudo snapper -c root create -d "After desktop setup" || true

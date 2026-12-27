@@ -4,6 +4,9 @@
 --
 -- =============================================================================
 
+-- Resolve per-user DMS files even when the main config is a shared symlink.
+package.path = os.getenv("HOME") .. "/.config/hypr/?.lua;" .. package.path
+
 local function load(mod)
     local ok, e = pcall(require, mod)
     if not ok then

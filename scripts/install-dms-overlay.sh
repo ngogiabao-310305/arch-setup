@@ -46,5 +46,5 @@ mv -T --no-clobber -- "$ui" "$dest"
 } > "$scratch/local-settings-layout.conf"
 cp --no-clobber -- "$scratch/local-settings-layout.conf" "$override"
 cmp -s -- "$scratch/local-settings-layout.conf" "$override" || die 'The DMS service override already exists.'
-systemctl --user daemon-reload
+if [[ ${ARCH_SETUP_STAGE_ONLY:-0} != 1 ]]; then systemctl --user daemon-reload; fi
 printf '%s\n' "Dux Shell $ui_tag overlay installed for $launcher. Restart dms.service when ready."
