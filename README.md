@@ -36,7 +36,7 @@ cd ~/arch-setup
 bash post-install.sh
 ```
 
-For a new profile, use `bash post-install.sh --blue-layout` in place of the last command to start with the light blue palette, translucent popups, rounded bar and compact dock. Existing DMS settings and session files are preserved. Install the DMS overlay below for the matching menu and label backgrounds.
+For a new profile, use `bash post-install.sh --blue-layout` in place of the last command to start with the light blue palette, translucent popups, rounded bar and compact dock. This profile uses a 20 px cursor and five-minute display and suspend timeouts on AC and battery. Existing DMS settings and session files are preserved. Install the DMS overlay below for the matching menu and label backgrounds.
 
 Use `--all` to select every software group or `--dry-run` to preview the commands. Community AUR packages may require review. The second stage links repository-owned configuration with GNU Stow and saves conflicting regular files under `~/.dotfiles-backup/`. DMS keeps generated Hyprland configuration in `~/.config/hypr/dms/`.
 

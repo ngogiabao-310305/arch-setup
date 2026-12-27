@@ -38,6 +38,7 @@ hl.config({
         border_size = 2,
         layout = "dwindle",
         resize_on_border = true,
+        extend_border_grab_area = 4,
     },
     decoration = {
         rounding = 12,

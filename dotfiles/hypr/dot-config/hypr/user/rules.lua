@@ -27,7 +27,7 @@ hl.window_rule({
 
 hl.window_rule({
     name  = "file-dialogs",
-    match = { title = "^(Open File|Save File|Open Folder|Save As).*" },
+    match = { title = "^(Open File|Save File|Open Folder|Save As|Mở tệp|Lưu tệp).*" },
     float = true,
     center = true,
 })
