@@ -1,0 +1,8 @@
+[Unit]
+Description=Match the desktop overlay to the installed DMS release
+ConditionPathExists=%h/.config/systemd/user/dms.service.d/local-settings-layout.conf
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/update-dms-overlay --notify
+TimeoutStartSec=12min

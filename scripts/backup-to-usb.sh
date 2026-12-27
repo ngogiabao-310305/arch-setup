@@ -34,9 +34,9 @@ case $mode in
         for relative in "${extra[@]}" arch-setup \
             .config/ghostty .config/fcitx5 .config/xkb .local/state/dms/session.json \
             .local/lib/hypr-window-controls .local/lib/hypr-workspace-wheel \
-            .local/bin/hypr-go-to-workspace .local/bin/bibata-cursor-color \
+            .local/bin/update-dms-overlay .local/bin/hypr-go-to-workspace .local/bin/bibata-cursor-color \
             .config/dms .config/hypr .config/qt6ct .config/dolphinrc .config/kdeglobals \
-            .config/autostart .config/systemd/user .local/share/dms-local-layout; do
+            .config/autostart .config/systemd/user .local/share/dms-local-layout .local/share/arch-setup/dms; do
             [[ -e "$HOME/$relative" ]] && files+=("$relative")
         done
         (( ${#files[@]} )) || { echo 'No personal files found.' >&2; exit 1; }

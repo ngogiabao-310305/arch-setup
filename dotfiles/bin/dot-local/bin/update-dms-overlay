@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Build a matching DMS UI as the desktop user. Never patch a live tree."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+HOME = Path.home()
+DATA = Path(os.getenv("XDG_DATA_HOME") or HOME / ".local/share")
+CONF = Path(os.getenv("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = Path(os.getenv("XDG_STATE_HOME") or HOME / ".local/state")
+ROOT = DATA / "arch-setup/dms"
+DROP = CONF / "systemd/user/dms.service.d"
+OVERRIDE = DROP / "zz-arch-setup.conf"
+BASE = "v2.2.1"
+PIN = "52f8e6d44ec9b71078787df55e31fa548709e003"
+
+
+def run(*args, **kwargs):
+    return sp.run(args, check=True, timeout=kwargs.pop("timeout", 180), **kwargs)
+
+
+def read(*args):
+    return run(*args, stdout=sp.PIPE, text=True).stdout.strip()
+
+
+def version():
+    match = re.fullmatch(r"dms (v[0-9]+\.[0-9]+\.[0-9]+)", read("dms", "version"))
+    if not match:
+        raise ValueError("Expected a stable DMS release")
+    return match[1]
+
+
+def fetch(tag, src):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    run("git", "clone", "-q", "--depth", "1", "--branch", tag,
+        "https://github.com/duxlabs-dev/dux-shell.git", src, env=env)
+    rev = read("git", "-C", src, "rev-parse", "HEAD")
+    if rev != read("git", "-C", src, "rev-parse", f"refs/tags/{tag}^{{commit}}"):
+        raise ValueError("Not a release tag")
+    if tag == BASE and rev != PIN:
+        raise ValueError("Unexpected DMS source revision")
+    common = read("git", "-C", src, "config", "-f", ".gitmodules",
+                  "--get", "submodule.dank-qml-common.url")
+    if common != "https://github.com/duxlabs-dev/dux-qml-common.git":
+        raise ValueError("Unexpected shared controls repository")
+    run("git", "-C", src, "submodule", "update", "--init", "--depth", "1",
+        "--", "dux-qml-common", env=env)
+
+
+def build(src, ui, tag, patch):
+    shutil.copytree(src / "quickshell", ui, symlinks=True)
+    (ui / "DCommon").unlink()
+    shutil.copytree(src / "dux-qml-common/DCommon", ui / "DCommon", symlinks=True)
+    if any(p.is_symlink() for p in ui.rglob("*")):
+        raise ValueError("Unexpected link in UI source")
+    targets = {"shell.qml", "DMSShell.qml", "Modules/ControlCenter/Widgets/AirplaneModeTile.qml"}
+    for file in (patch, ROOT / "personal.patch"):
+        if file != patch and not file.exists():
+            continue
+        with file.open("rb") as data:
+            run("patch", "-s", "-d", ui, "-p1", "--forward", "--batch", "--fuzz=0",
+                "--no-backup-if-mismatch", stdin=data)
+        targets.update(re.findall(r"^\+\+\+ b/(.*\.qml)$", file.read_text(), re.M))
+    if not all((ui / rel).is_file() for rel in targets):
+        raise ValueError("Missing overlay component")
+    (ui / ".arch-setup-version").write_text(tag + "\n")
+    return sorted(targets)
+
+
+def probe(ui, targets):
+    file = ui / "ArchSetupProbe.qml"
+    file.write_text("""import QtQuick
+import Quickshell
+import qs.Modules.WorkspaceOverlays
+ShellRoot {
+    Component.onCompleted: {
+        for (const path of """ + json.dumps(targets) + """) {
+            const c = Qt.createComponent(Qt.resolvedUrl(path))
+            if (c.status !== Component.Ready)
+                console.warn("PROBE_FAILED", path, c.errorString())
+        }
+        console.warn("PROBE_DONE")
+        Qt.callLater(Qt.quit)
+    }
+}
+""")
+    try:
+        log = run("dms", "qs", "--no-color", "-p", file, timeout=45,
+                  stdout=sp.PIPE, stderr=sp.STDOUT, text=True).stdout
+        if "PROBE_DONE" not in log or "PROBE_FAILED" in log:
+            raise ValueError(log[-3000:])
+    finally:
+        file.unlink(missing_ok=True)
+
+
+def session():
+    sid = read("loginctl", "show-user", str(os.getuid()), "-p", "Display", "--value")
+    if not sid or read("loginctl", "show-session", sid, "-p", "LockedHint", "--value") != "no":
+        raise ValueError("Unlock the desktop and retry")
+    run("systemctl", "--user", "is-active", "--quiet", "dms.service")
+
+
+def switch(directory):
+    if directory is None:
+        OVERRIDE.unlink(missing_ok=True)
+    else:
+        temp = OVERRIDE.with_suffix(".tmp")
+        temp.write_text('[Service]\nEnvironment="DMS_SHELL_DIR=%h/.local/share/arch-setup/dms/'
+                        + directory.name + '"\n')
+        temp.replace(OVERRIDE)
+    run("systemctl", "--user", "daemon-reload")
+    run("systemctl", "--user", "restart", "dms.service", timeout=100)
+    pid = read("systemctl", "--user", "show", "dms.service", "-p", "MainPID", "--value")
+    time.sleep(6)
+    run("systemctl", "--user", "is-active", "--quiet", "dms.service")
+    invocation = read("systemctl", "--user", "show", "dms.service", "-p", "InvocationID", "--value")
+    log = read("journalctl", "--user", "--no-pager", "-o", "cat", "_SYSTEMD_INVOCATION_ID=" + invocation)
+    if re.search(r"ReferenceError:|TypeError:|Failed to load configuration|Cannot assign to non-existent property", log):
+        raise ValueError("DMS logged a UI error during startup")
+    if pid == "0" or pid != read("systemctl", "--user", "show", "dms.service", "-p", "MainPID", "--value"):
+        raise ValueError("DMS restarted during health check")
+
+
+def activate(candidate, previous):
+    session()
+    backup = ROOT / "backup"
+    backup.mkdir(exist_ok=True)
+    for file in (CONF / "dms/settings.json", STATE / "dms/session.json"):
+        if file.is_file():
+            shutil.copy2(file, backup / file.name)
+    try:
+        switch(candidate)
+    except BaseException:
+        print("DMS startup failed, restoring previous UI", file=sys.stderr)
+        switch(previous)
+        shutil.rmtree(candidate)
+        raise
+    for old in ROOT.glob("release-tmp????????"):
+        if old not in (candidate, previous) and (old / ".arch-setup-version").is_file():
+            shutil.rmtree(old)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--notify", action="store_true")
+    parser.add_argument("--check", action="store_true", help="Compile without activating")
+    parser.add_argument("--build", type=Path, help="Prepare a new installation")
+    parser.add_argument("--patch", type=Path, default=ROOT / "layout.patch")
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        raise ValueError("Run as a desktop user")
+    tag = version()
+    if args.build:
+        with tempfile.TemporaryDirectory(dir=args.build.parent) as tmp:
+            src = Path(tmp) / "src"
+            fetch(tag, src)
+            build(src, Path(tmp) / "ui", tag, args.patch)
+            (Path(tmp) / "ui").rename(args.build)
+        return
+    if DATA != HOME / ".local/share":
+        raise ValueError("Nonstandard data path, leaving UI unchanged")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with (ROOT / "update.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        update(args, tag)
+
+
+def update(args, tag):
+    previous = None
+    if OVERRIDE.exists():
+        match = re.search(r'/dms/(release-[a-z0-9_-]+)"$', OVERRIDE.read_text())
+        if not match:
+            raise ValueError("Unexpected override")
+        previous = ROOT / match[1]
+        current = previous
+    else:
+        original = DROP / "local-settings-layout.conf"
+        if not original.exists():
+            return
+        shared = Path("/usr/local/share/arch-setup/current/overlay")
+        local = DATA / "dms-local-layout"
+        value = original.read_text().replace("%h", str(HOME))
+        entries = [line.removeprefix("Environment=").strip('"') for line in value.splitlines()]
+        current = next((p for p in (shared, local) if f"DMS_SHELL_DIR={p}" in entries), None)
+        if current is None:
+            raise ValueError("Unrecognized DMS profile")
+    if not (current / "shell.qml").is_file():
+        raise ValueError("Missing active overlay")
+    marker = current / ".arch-setup-version"
+    installed = marker.read_text().strip() if marker.is_file() else BASE
+    if installed == tag and not args.check:
+        print(f"DMS overlay already matches {tag}")
+        return
+    session()
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        src, ui = Path(tmp) / "src", Path(tmp) / "ui"
+        fetch(tag, src)
+        targets = build(src, ui, tag, args.patch)
+        probe(ui, targets)
+        if args.check:
+            print(f"Verified {len(targets)} components for {tag}")
+            return
+        if version() != tag:
+            raise ValueError("DMS version changed during build")
+        candidate = ROOT / ("release-" + Path(tmp).name)
+        ui.rename(candidate)
+        activate(candidate, previous)
+        print("Activated DMS overlay", tag)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, sp.SubprocessError) as error:
+        print("DMS overlay update failed:", error, file=sys.stderr)
+        if "--notify" in sys.argv and shutil.which("notify-send"):
+            sp.run(["notify-send", "DMS", "Overlay update failed. Check journalctl --user -u arch-dms-update.service."])
+        sys.exit(1)

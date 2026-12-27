@@ -18,6 +18,7 @@ prepare() {
         done
     done
     rm -r -- "$out/dotfiles"
+    install -Dm644 templates/dms-overlay/layout.patch "$out/links/.local/share/arch-setup/dms/layout.patch"
     local config=$out/defaults/.config
     mkdir -p "$config"/{hypr/dms,dms,fcitx5}
     cp templates/hypr-dms/*.lua "$config/hypr/dms/"

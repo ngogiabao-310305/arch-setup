@@ -40,6 +40,7 @@ def install():
             if src.is_file():
                 files[src.relative_to(root)] = src if kind == "links" else None
     files[Path(".config/systemd/user/hyprland-session.target.wants/dms.service")] = Path("/usr/lib/systemd/user/dms.service")
+    files[Path(".config/systemd/user/hyprland-session.target.wants/arch-dms-update.timer")] = Path("../arch-dms-update.timer")
     folder = None
     for rel, src in files.items():
         dest = home / rel

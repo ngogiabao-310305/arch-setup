@@ -284,6 +284,8 @@ PropagatesStopTo=graphical-session.target
 EOF
 fi
 run systemctl --user daemon-reload || warn "Could not reload user services."
+run systemctl --user enable arch-dms-update.timer ||
+    warn "DMS overlay login check could not be enabled."
 run systemctl --user add-wants hyprland-session.target dms.service ||
     warn "Could not link dms.service. In Hyprland, run: dms systemd enable"
 

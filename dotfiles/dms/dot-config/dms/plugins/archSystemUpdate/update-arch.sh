@@ -23,6 +23,7 @@ if (( aur_status != 0 )) && [[ "$aur_status" != 1 || -n "$aur_updates" ]]; then
 fi
 
 if [[ -z "$official_updates" && -z "$aur_updates" ]]; then
+    "$HOME/.local/bin/update-dms-overlay" || echo "DMS overlay update failed. Check the message above." >&2
     printf 'Arch is up to date. No packages are pending.\n'
     exit 0
 fi
@@ -45,6 +46,7 @@ else
 fi
 result=$?
 if (( result == 0 )); then
+    "$HOME/.local/bin/update-dms-overlay" || echo "DMS overlay update failed. Check the message above." >&2
     "$HOME/.local/bin/clean-paru-cache" --apply || echo "Could not clean the Paru cache." >&2
     printf '\nArch packages updated.\n'
 else
