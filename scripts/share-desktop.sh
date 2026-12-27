@@ -44,10 +44,6 @@ prepare() {
 }
 
 case ${1:-} in
-    --prepare)
-        [[ $# == 3 && ! -e $2 && $2 == /* && $3 == /* ]] || exit 2
-        prepare "$2" "$3"
-        exit ;;
     --undo)
         shift
         for account in "$@"; do
@@ -56,9 +52,10 @@ case ${1:-} in
         if (( $# == 0 )); then sudo python3 -I "$base/current/shared-profile.py" --undo; fi
         exit ;;
 esac
+sessions=$(loginctl list-sessions --no-legend)
 for account in "$@"; do
     [[ $account =~ ^[a-z_][a-z0-9_-]*$ ]] && (( $(id -u "$account") >= 1000 )) || exit 2
-    if loginctl list-sessions --no-legend | awk -v u="$account" '$3==u {found=1} END {exit !found}'; then
+    if awk -v u="$account" '$3==u {found=1} END {exit !found}' <<< "$sessions"; then
         echo "Sign out $account first." >&2
         exit 1
     fi
