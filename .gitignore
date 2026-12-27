@@ -16,6 +16,7 @@ secrets/
 *.log
 __pycache__/
 *.py[cod]
+*.whl
 *.qcow2
 *.efi
 
