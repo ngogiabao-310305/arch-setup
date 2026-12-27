@@ -1,31 +1,291 @@
+diff --git work/Common/ReadablePanel.qml work/Common/ReadablePanel.qml
+new file mode 100644
+index 0000000..f133bd1
+--- /dev/null
++++ b/Common/ReadablePanel.qml
+@@ -0,0 +1,18 @@
++import QtQuick
++import qs.Common
++
++// Non-interactive backing for content that otherwise sits directly over the desktop.
++Rectangle {
++    id: panel
++
++    property real inset: Theme.spacingXS
++    property real rounding: Theme.cornerRadiusL
++    property bool floating: Theme.isFloatingWindow(panel) ?? false
++    property bool showPanel: true
++
++    anchors.fill: parent
++    anchors.margins: inset
++    radius: Math.max(0, Math.min(rounding, width / 2, height / 2))
++    visible: showPanel && (floating ? Theme.floatingWindowTransparency : Theme.popupTransparency) < 0.95
++    color: floating ? Theme.floatingWindowNestedSurface : Theme.ccPillInactiveBg
++}
+diff --git clean/Common/SettingsTabs.qml work/Common/SettingsTabs.qml
+index 5f74186..3e071d2 100644
 --- a/Common/SettingsTabs.qml
 +++ b/Common/SettingsTabs.qml
-@@ -379,6 +379,13 @@
-                     "hint": I18n.tr("Charge limit, alerts, power profiles")
+@@ -524,6 +524,13 @@ Singleton {
                  }
              ]
-+        },
+         },
 +        {
 +            "id": "fan_mode",
 +            "text": I18n.tr("Fan mode"),
 +            "icon": "mode_fan",
 +            "tabIndex": 100,
 +            "hint": I18n.tr("Choose a cooling and performance mode")
-         },
++        },
          {
              "id": "network",
+             "text": I18n.tr("Network", "noun, settings page and widget title"),
+diff --git clean/Common/Theme.qml work/Common/Theme.qml
+index a96c6a0..6c3f39a 100644
+--- a/Common/Theme.qml
++++ b/Common/Theme.qml
+@@ -595,6 +595,9 @@ Singleton {
+     property color surfaceTextAlpha: withAlpha(surfaceText, 0.3)
+ 
+     function surfaceRoleColor(mode, customColor, fallback) {
++        // These surface roles feed selectionNeighbors, so use the original palette.
++        if (mode === "secondaryContainer") return themeSecondaryContainer;
++        if (mode === "tertiaryContainer") return themeTertiaryContainer;
+         switch (mode ?? "default") {
+         case "default":
+             return fallback;
+@@ -724,6 +727,13 @@ Singleton {
+         }
+     }
+ 
++    readonly property var navigationTiles: ({
++        base: ccPillInactiveBg,
++        text: surfaceText,
++        active: ccTileActiveBg,
++        activeText: ccTileActiveText
++    })
++
+     readonly property color ccPillInactiveBg: transparentBlurLayers ? withAlpha(cardSurface, 0.08) : nestedSurface
+     readonly property color ccIconBoxInactiveBg: transparentBlurLayers ? withAlpha(chipSurfaceNested, 0.16) : foregroundColor(chipSurfaceNested)
+ 
+diff --git clean/Common/settings/SettingsSpec.js work/Common/settings/SettingsSpec.js
+index a7ee2b9..40a5db8 100644
+--- a/Common/settings/SettingsSpec.js
++++ b/Common/settings/SettingsSpec.js
+@@ -1966,7 +1966,7 @@ var LOCAL_SPEC = {
+                 visible: true,
+                 popupGapsAuto: true,
+                 popupGapsManual: 4,
+-                maximizeDetection: true,
++                maximizeDetection: false,
+                 useOverlayLayer: false,
+                 hideOnFullscreen: false,
+                 scrollEnabled: true,
+diff --git clean/DCommon/Session/PowerMenuView.qml work/DCommon/Session/PowerMenuView.qml
+index 5dcec8a..49d3f09 100644
+--- a/DCommon/Session/PowerMenuView.qml
++++ b/DCommon/Session/PowerMenuView.qml
+@@ -179,6 +179,16 @@ Rectangle {
+         }
+     }
+ 
++    Rectangle {
++        anchors.fill: hint
++        anchors.margins: -Style.spacingXS
++        anchors.leftMargin: -Style.spacingM
++        anchors.rightMargin: -Style.spacingM
++        visible: hint.visible && root.color.a < 0.95
++        color: Style.nestedSurface
++        radius: height / 2
++    }
++
+     Row {
+         id: hint
+         anchors.top: buttons.bottom
+diff --git clean/DCommon/Widgets/DDialog.qml work/DCommon/Widgets/DDialog.qml
+index 2b55b05..12a9c08 100644
+--- a/DCommon/Widgets/DDialog.qml
++++ b/DCommon/Widgets/DDialog.qml
+@@ -199,6 +199,14 @@ FocusScope {
+                 onCloseRequested: root.rejected()
+             }
+ 
++            Rectangle {
++                anchors.fill: scroll
++                anchors.margins: -Math.min(Style.spacingS, root.padding / 2)
++                visible: root.embedded && scroll.contentHeight > 2 * root.focusPadding && header.useTiles
++                radius: Style.cornerRadiusL
++                color: header.backing
++            }
++
+             DFlickable {
+                 id: scroll
+ 
+diff --git clean/DCommon/Widgets/DFilterChips.qml work/DCommon/Widgets/DFilterChips.qml
+index 04de1c7..0400907 100644
+--- a/DCommon/Widgets/DFilterChips.qml
++++ b/DCommon/Widgets/DFilterChips.qml
+@@ -91,7 +91,7 @@ Flow {
+             property string tooltip: typeof modelData === "object" ? (modelData.tooltip || "") : ""
+             property string leadingIcon: typeof modelData === "object" ? (modelData.icon || "") : ""
+             property bool showCount: root.showCounts && count > 0
+-            readonly property color contentColor: !enabled ? Style.onSurface_38 : selected ? Style.onSecondaryContainer : Style.onSurfaceVariant
++            readonly property color contentColor: !enabled ? Style.onSurface_38 : selected ? (tiles?.activeText ?? Style.onSecondaryContainer) : Style.onSurfaceVariant
+ 
+             readonly property bool hasCheck: root.showCheck && selected
+             readonly property bool hasLeadingIcon: hasCheck || leadingIcon !== ""
+@@ -108,7 +108,13 @@ Flow {
+                 }
+             }
+ 
+-            color: selected ? (enabled ? Style.secondaryContainer : Style.onSurface_12) : "transparent"
++            readonly property bool floating: Style.isFloatingWindow(chip) ?? false
++            readonly property var tiles: (floating ? Style.floatingWindowTransparency : Style.popupTransparency) < 0.95 ? Style.theme?.navigationTiles : null
++            color: {
++                if (selected)
++                    return enabled ? (tiles?.active ?? Style.secondaryContainer) : Style.onSurface_12;
++                return tiles ? Style.foregroundColor(Style.cardSurface, floating) : "transparent";
++            }
+             border.width: selected ? 0 : Style.outlineWidth
+             border.color: enabled ? Style.outlineVariant : Style.onSurface_38
+ 
+diff --git clean/DCommon/Widgets/DNavigationBar.qml work/DCommon/Widgets/DNavigationBar.qml
+index 8e61f5e..4e790fb 100644
+--- a/DCommon/Widgets/DNavigationBar.qml
++++ b/DCommon/Widgets/DNavigationBar.qml
+@@ -12,6 +12,8 @@ T.Control {
+     property int currentIndex: -1
+     property int orientation: Qt.Horizontal
+     property bool editable: false
++    // Optional foreground tiles for a navigation bar over a transparent surface.
++    property var tilePalette: null
+     property bool evenlySpaced: true
+     readonly property bool vertical: orientation === Qt.Vertical
+     readonly property int count: destinations.count
+@@ -188,6 +190,9 @@ T.Control {
+                     required property int index
+                     required property var modelData
+                     readonly property bool selected: root.currentIndex === index
++                    readonly property color tileInk: root.tilePalette ? (selected ? root.tilePalette.activeText : root.tilePalette.text) : Style.onSelectedContainer
++                    color: root.tilePalette ? (selected ? root.tilePalette.active : root.tilePalette.base) : "transparent"
++                    radius: root.tilePalette ? Math.min(Style.cornerRadiusXL, height / 2, width / 2) : Style.cornerRadiusM
+                     implicitHeight: Math.max(Style.navigationHeight, Style.navigationVerticalPadding * 2 + Style.navigationIndicatorHeight + Style.spacingXS + label.implicitHeight)
+                     width: root.vertical ? root.width : root.evenlySpaced ? Math.max(Style.navigationItemMinWidth, (root.width - root.spacing * (root.count - 1)) / Math.max(1, root.count)) : Style.navigationItemMinWidth
+                     height: root.vertical && root.evenlySpaced ? Math.max(root.destinationHeight, (root.height - root.spacing * (root.count - 1)) / Math.max(1, root.count)) : root.destinationHeight
+@@ -204,7 +209,7 @@ T.Control {
+                         width: Style.navigationIndicatorWidth
+                         height: Style.navigationIndicatorHeight
+                         radius: Style.fullRadius(width, height)
+-                        color: destination.selected ? Style.selectedContainer : "transparent"
++                        color: !root.tilePalette && destination.selected ? Style.selectedContainer : "transparent"
+ 
+                         Behavior on color {
+                             enabled: !Style.reduceMotion
+@@ -229,7 +234,7 @@ T.Control {
+                         name: destination.modelData?.icon ?? ""
+                         size: Style.iconSize
+                         filled: destination.selected
+-                        color: destination.selected ? Style.onSelectedContainer : Style.onSurfaceVariant
++                        color: root.tilePalette ? destination.tileInk : (destination.selected ? Style.onSelectedContainer : Style.onSurfaceVariant)
+                         visible: !editButton.revealed
+                     }
+ 
+@@ -243,7 +248,7 @@ T.Control {
+                         font.weight: Style.fontWeightMedium
+                         horizontalAlignment: Text.AlignHCenter
+                         wrapMode: Text.Wrap
+-                        color: destination.selected ? Style.secondary : Style.onSurfaceVariant
++                        color: root.tilePalette ? destination.tileInk : (destination.selected ? Style.secondary : Style.onSurfaceVariant)
+                     }
+ 
+                     StyledButton {
+@@ -262,7 +267,7 @@ T.Control {
+                             anchors.centerIn: parent
+                             name: "dashboard_2_edit"
+                             size: Style.iconSize
+-                            color: Style.onSelectedContainer
++                            color: destination.tileInk
+                             visible: editButton.revealed
+                         }
+ 
+diff --git clean/DCommon/Widgets/DTabBar.qml work/DCommon/Widgets/DTabBar.qml
+index 74bbd5b..1bc8ce5 100644
+--- a/DCommon/Widgets/DTabBar.qml
++++ b/DCommon/Widgets/DTabBar.qml
+@@ -80,6 +80,9 @@ T.Control {
+                 }
+                 readonly property real contentWidth: contentCol.implicitWidth
+                 radius: Style.cornerRadiusM
++                readonly property bool floating: Style.isFloatingWindow(tabBar) ?? false
++                color: (floating ? Style.floatingWindowTransparency : Style.popupTransparency) < 0.95
++                    ? Style.foregroundColor(Style.cardSurface, floating) : "transparent"
+ 
+                 width: tabBar.equalWidthTabs ? Math.max(0, tabBar.width - tabBar.spacing * Math.max(0, tabRepeater.count - 1)) / Math.max(1, tabRepeater.count) : Math.max(contentCol.implicitWidth + Style.spacingXL, Style.tabMinWidth)
+                 height: Math.max(tabBar.tabHeight - Style.tabIndicatorHeight, contentCol.implicitHeight + Style.spacingXS * 2)
+diff --git clean/DCommon/Widgets/DWindowHeader.qml work/DCommon/Widgets/DWindowHeader.qml
+index b2aa97b..9ed70eb 100644
+--- a/DCommon/Widgets/DWindowHeader.qml
++++ b/DCommon/Widgets/DWindowHeader.qml
+@@ -45,10 +45,25 @@ Item {
+     LayoutMirroring.enabled: I18n.isRtl
+     LayoutMirroring.childrenInherit: true
+ 
++    readonly property bool floating: Style.isFloatingWindow(root) ?? false
++    readonly property bool useTiles: (floating ? Style.floatingWindowTransparency : Style.popupTransparency) < 0.95
++    readonly property color backing: floating ? Style.floatingWindowNestedSurface : Style.nestedSurface
++
++    Rectangle {
++        visible: root.useTiles && !root.collapsed && titleColumn.visible && root.title.length > 0
++        width: Math.min(titleColumn.width + root.titleGap, Math.max(titleLabel.paintedWidth, subtitleLabel.paintedWidth) + 2 * Style.spacingL)
++        height: Math.min(root.height, Math.max(Style.buttonHeightXS, titleColumn.height + Style.spacingS))
++        x: root.centered ? (root.width - width) / 2 : titleColumn.x - (root.edgeInset > 0 ? root.edgeInset / 2 : Style.spacingM)
++        anchors.verticalCenter: parent.verticalCenter
++        radius: Math.min(Style.cornerRadiusL, height / 2)
++        color: root.backing
++    }
++
+     component WindowButton: DActionButton {
+         buttonSize: Style.windowButtonSize
+         iconSize: Style.iconSizeSmall
+         iconColor: Style.onSurfaceVariant
++        backgroundColor: root.useTiles ? root.backing : "transparent"
+     }
+ 
+     MouseArea {
+@@ -72,6 +87,7 @@ Item {
+ 
+         StyledText {
+             width: parent.width
++            id: titleLabel
+             text: root.title
+             font.pixelSize: root.titleFontSize
+             font.weight: root.titleWeight
+@@ -83,6 +99,7 @@ Item {
+ 
+         StyledText {
+             width: parent.width
++            id: subtitleLabel
+             text: root.subtitle
+             font.pixelSize: Style.fontSizeSmall
+             color: Style.surfaceTextMedium
+diff --git clean/DMSShell.qml work/DMSShell.qml
+index efca625..0a4f276 100644
 --- a/DMSShell.qml
 +++ b/DMSShell.qml
-@@ -57,6 +57,9 @@
-         osdSurfaceReloadTimer.restart();
+@@ -61,6 +61,10 @@ Item {
+         }
      }
  
 +    LocalTextColorBindings {}
 +    DolphinThemeSync {}
 +
-     DesktopWidgetLayer {}
++
+     Variants {
+         model: ShellLayout.realScreens
  
-     DesktopWidgetEditor {}
+diff --git work/DolphinThemeSync.qml work/DolphinThemeSync.qml
+new file mode 100644
+index 0000000..0684251
 --- /dev/null
 +++ b/DolphinThemeSync.qml
 @@ -0,0 +1,23 @@
@@ -52,6 +312,9 @@
 +    }
 +    property Process worker: Process {}
 +}
+diff --git work/LocalTextColorBindings.qml work/LocalTextColorBindings.qml
+new file mode 100644
+index 0000000..d93b725
 --- /dev/null
 +++ b/LocalTextColorBindings.qml
 @@ -0,0 +1,43 @@
@@ -98,250 +361,903 @@
 +        }
 +    }
 +}
---- a/Modals/KeybindsContent.qml
-+++ b/Modals/KeybindsContent.qml
-@@ -16,7 +16,7 @@
-     function getBindLabel(bind) {
-         if (!bind)
-             return "";
--        var label = bind.desc || "";
-+        var label = KeybindsService.descriptionLabel(bind.desc);
-         if (!label && bind.action) {
-             label = Actions.getActionLabel(bind.action, KeybindsService.currentProvider) || bind.action;
-         }
+diff --git clean/Modals/Clipboard/ClipboardContent.qml work/Modals/Clipboard/ClipboardContent.qml
+index f59b597..70437d1 100644
+--- a/Modals/Clipboard/ClipboardContent.qml
++++ b/Modals/Clipboard/ClipboardContent.qml
+@@ -374,6 +374,7 @@ Item {
+             }
+ 
+             StyledText {
++                ReadablePanel { z: -1; inset: -Theme.spacingS }
+                 text: {
+                     if (ClipboardService.clipboardUnavailable)
+                         return I18n.tr("Unavailable");
+diff --git clean/Modals/Clipboard/ClipboardHeader.qml work/Modals/Clipboard/ClipboardHeader.qml
+index f7adbf1..775e78b 100644
+--- a/Modals/Clipboard/ClipboardHeader.qml
++++ b/Modals/Clipboard/ClipboardHeader.qml
+@@ -10,6 +10,10 @@ Item {
+ 
+     implicitHeight: actions.implicitHeight
+ 
++    ReadablePanel {
++        inset: 0
++    }
++
+     ClipboardActions {
+         id: actions
+         anchors.fill: parent
+diff --git clean/Modals/Common/DModalHost.qml work/Modals/Common/DModalHost.qml
+index 6c237fe..3f703f1 100644
+--- a/Modals/Common/DModalHost.qml
++++ b/Modals/Common/DModalHost.qml
+@@ -778,6 +778,17 @@ Item {
+                             z: 100
+                         }
+ 
++                        ReadablePanel {
++                            floating: true
++                            inset: Theme.spacingS
++                            showPanel: [
++                                "dms:wifi-qrcode", "dms:confirm-modal",
++                                "dms:bluetooth-pairing", "dms:network-info", "dms:network-info-wired",
++                                "dms:power-profiles", "dms:qr-generator",
++                                "dms:icc-profile-info"
++                            ].includes(root.layerNamespace)
++                        }
++
+                         FocusScope {
+                             anchors.fill: parent
+                             focus: root.shouldBeVisible
+diff --git clean/Modals/DLauncherV2/ResultsList.qml work/Modals/DLauncherV2/ResultsList.qml
+index d652208..709827c 100644
+--- a/Modals/DLauncherV2/ResultsList.qml
++++ b/Modals/DLauncherV2/ResultsList.qml
+@@ -1499,6 +1499,10 @@ Item {
+         width: emptyColumn.implicitWidth
+         height: emptyColumn.implicitHeight
+ 
++        ReadablePanel {
++            inset: -Theme.spacingM
++        }
++
+         Column {
+             id: emptyColumn
+             spacing: Theme.spacingM
+diff --git clean/Modals/DLauncherV2/SectionHeader.qml work/Modals/DLauncherV2/SectionHeader.qml
+index 228ba21..538f966 100644
+--- a/Modals/DLauncherV2/SectionHeader.qml
++++ b/Modals/DLauncherV2/SectionHeader.qml
+@@ -55,6 +55,10 @@ Item {
+ 
+     readonly property string categoryLabel: controller?.appCategory || (controller?.appCategories?.[0] ?? "")
+ 
++    ReadablePanel {
++        inset: 0
++    }
++
+     Item {
+         id: labelArea
+         anchors.left: parent.left
+diff --git clean/Modals/DLauncherV2/SpotlightLauncherContent.qml work/Modals/DLauncherV2/SpotlightLauncherContent.qml
+index e2828ac..0ff1cb1 100644
+--- a/Modals/DLauncherV2/SpotlightLauncherContent.qml
++++ b/Modals/DLauncherV2/SpotlightLauncherContent.qml
+@@ -431,8 +431,14 @@ FocusScope {
+         height: _visible ? mesgText.implicitHeight + Theme.spacingS * 2 : 0
+         visible: _visible && !root.editMode
+ 
++        ReadablePanel {
++            inset: 0
++        }
++
+         StyledText {
+             id: mesgText
++            leftPadding: Theme.spacingM
++            rightPadding: Theme.spacingM
+             anchors.left: parent.left
+             anchors.right: parent.right
+             anchors.top: parent.top
+diff --git clean/Modals/DisplayConfirmationModal.qml work/Modals/DisplayConfirmationModal.qml
+index 8dd5e16..990efe3 100644
+--- a/Modals/DisplayConfirmationModal.qml
++++ b/Modals/DisplayConfirmationModal.qml
+@@ -67,6 +67,10 @@ DModal {
+                 event.accepted = true;
+             }
+ 
++            ReadablePanel {
++                inset: Theme.spacingS
++            }
++
+             Column {
+                 id: mainColumn
+                 anchors.left: parent.left
+diff --git clean/Modals/MuxModal.qml work/Modals/MuxModal.qml
+index 938469c..5aeef7e 100644
+--- a/Modals/MuxModal.qml
++++ b/Modals/MuxModal.qml
+@@ -238,6 +238,8 @@ DModal {
+                 width: parent.width
+                 height: 40
+ 
++                ReadablePanel { inset: 0 }
++
+                 StyledText {
+                     anchors.left: parent.left
+                     anchors.leftMargin: Theme.spacingS
+@@ -364,7 +366,7 @@ DModal {
+                                 width: parent.width
+                                 height: 64
+                                 radius: Theme.cornerRadius
+-                                color: muxModal.selectedIndex === index ? Theme.selectedContainer : (sessionMouse.containsMouse ? Theme.cardSurface : Theme.withAlpha(Theme.cardSurface, 0))
++                                color: muxModal.selectedIndex === index ? Theme.selectedContainer : (sessionMouse.containsMouse ? Theme.foregroundColor(Theme.chipSurface, true) : Theme.floatingWindowNestedSurface)
+                                 border.width: muxModal.selectedIndex === index || sessionMouse.containsMouse ? Theme.layerOutlineWidth : 0
+                                 border.color: Theme.outlineMedium
+ 
+@@ -486,7 +488,13 @@ DModal {
+                             height: muxModal.filteredSessions.length === 0 ? 200 : 0
+                             visible: muxModal.filteredSessions.length === 0
+ 
++                            ReadablePanel {
++                                anchors.fill: emptySessions
++                                inset: -Theme.spacingL
++                            }
++
+                             Column {
++                                id: emptySessions
+                                 anchors.centerIn: parent
+                                 spacing: Theme.spacingM
+ 
+diff --git clean/Modals/ProcessListModal.qml work/Modals/ProcessListModal.qml
+index 26fde45..243338c 100644
+--- a/Modals/ProcessListModal.qml
++++ b/Modals/ProcessListModal.qml
+@@ -113,6 +113,12 @@ DFloatingWindow {
+         active: processListModal.visible
+     }
+ 
++    Binding {
++        target: DgopService
++        property: "monitorVisible"
++        value: processListModal.visible
++    }
++
+     onClosed: hide()
+ 
+     onCurrentTabChanged: {
+@@ -246,6 +252,8 @@ DFloatingWindow {
+ 
+                 DNavigationBar {
+                     id: viewNavigation
++                    tilePalette: Theme.floatingWindowTransparency < 0.95 ? Theme.navigationTiles : null
++                    Layout.leftMargin: Theme.spacingS
+                     Layout.preferredWidth: Theme.navigationRailWidth
+                     Layout.preferredHeight: implicitHeight
+                     Layout.alignment: Qt.AlignTop
+@@ -312,6 +320,19 @@ DFloatingWindow {
+                         StyledText {
+                             Layout.fillWidth: true
+                             horizontalAlignment: Text.AlignRight
++                            rightPadding: Theme.spacingM
++                            verticalAlignment: Text.AlignVCenter
++                            Layout.preferredHeight: Theme.buttonHeightXS
++                            elide: Text.ElideRight
++                            ReadablePanel {
++                                z: -1
++                                anchors.fill: undefined
++                                anchors.right: parent.right
++                                anchors.verticalCenter: parent.verticalCenter
++                                width: Math.min(parent.width, parent.paintedWidth + 2 * Theme.spacingM)
++                                height: parent.height
++                                inset: 0
++                            }
+                             text: processesTabLoader.item?.processCountText ?? ""
+                             font.pixelSize: Theme.fontSizeSmall
+                             color: Theme.surfaceVariantText
+@@ -321,7 +342,7 @@ DFloatingWindow {
+                             id: lockButton
+                             readonly property bool busy: DgopService.unlocking || DgopService.unlockLoading
+                             iconName: busy ? "" : DgopService.unlocked ? "lock_open" : "lock"
+-                            variant: DgopService.unlocked ? "tonal" : "standard"
++                            variant: DgopService.unlocked ? "filled" : "tonal"
+                             enabled: !DgopService.unlocking
+                             tooltipText: DgopService.unlocked ? I18n.tr("Lock") : I18n.tr("Unlock")
+                             onClicked: DgopService.unlocked ? DgopService.lock() : DgopService.unlock()
+@@ -334,6 +355,7 @@ DFloatingWindow {
+                         }
+ 
+                         DIconButton {
++                            variant: "tonal"
+                             iconName: "view_column"
+                             tooltipText: I18n.tr("Columns")
+                             onClicked: columnPicker.present()
+diff --git clean/Modals/Settings/SettingsContent.qml work/Modals/Settings/SettingsContent.qml
+index 908fb66..ef952a9 100644
 --- a/Modals/Settings/SettingsContent.qml
 +++ b/Modals/Settings/SettingsContent.qml
-@@ -539,6 +539,7 @@
+@@ -911,6 +911,7 @@ FocusScope {
              "running_apps": "RunningAppsTab.qml",
              "updater": "SoftwareUpdatesTab.qml",
              "updater_changelog": "ChangelogTab.qml",
 +            "fan_mode": "FanModeTab.qml",
              "power_sleep": "PowerSleepTab.qml",
              "clipboard": "ClipboardTab.qml",
-             "desktop_widgets": "DesktopWidgetsTab.qml",
---- a/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
-+++ b/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
-@@ -13,10 +13,12 @@
-     readonly property var audio: node?.audio ?? null
-     readonly property real maxVolume: isInput ? 100 : AudioService.sinkMaxVolume
+             "screenshot": "ScreenshotTab.qml",
+diff --git clean/Modules/ControlCenter/Components/CcDetailBand.qml work/Modules/ControlCenter/Components/CcDetailBand.qml
+index 054f06f..f20e100 100644
+--- a/Modules/ControlCenter/Components/CcDetailBand.qml
++++ b/Modules/ControlCenter/Components/CcDetailBand.qml
+@@ -194,6 +194,11 @@ FocusScope {
+                 anchors.top: parent.top
+                 height: CcMetrics.detailHeaderHeight
  
-+    readonly property real percent: !audio ? 0 : isInput ? Math.round(audio.volume * 100) : AudioService.outputPercent(audio.volume)
++                ReadablePanel {
++                    inset: 0
++                    anchors.bottomMargin: Theme.spacingXS
++                }
 +
-     iconName: {
-         if (!isInput)
-             return AudioService.sinkVolumeIconName;
--        return audio && !audio.muted ? "mic" : "mic_off";
-+        return root.active ? "mic" : "mic_off";
-     }
-     title: node?.description || (isInput ? I18n.tr("No input device", "audio status") : I18n.tr("No output device", "audio status"))
-     subtitle: {
-@@ -27,9 +29,9 @@
-         const volume = audio.volume;
-         if (typeof volume !== "number" || isNaN(volume))
-             return "0%";
--        return Math.round(volume * 100) + "%";
-+        return percent + "%";
-     }
--    active: !!audio && !audio.muted
-+    active: isInput ? !AudioService.micIsSilent(audio) : !AudioService.sinkSilent
-     showExpand: true
-     available: widgetDef?.enabled ?? true
-     tallContent: Component {
-@@ -39,12 +41,12 @@
-                 anchors.verticalCenter: parent.verticalCenter
-                 width: Math.min(parent.width, parent.height)
-                 height: width
--                value: root.audio ? Math.min(1, root.audio.volume * 100 / root.maxVolume) : -1
-+                value: root.audio ? Math.min(1, root.percent / root.maxVolume) : -1
-                 ringColor: root.active ? Theme.primary : Theme.surfaceVariantText
- 
                  StyledText {
-                     anchors.centerIn: parent
--                    text: root.audio ? Math.round(root.audio.volume * 100) + "%" : "--"
-+                    text: root.audio ? root.percent + "%" : "--"
-                     font.pixelSize: Theme.fontSizeSmall
-                     font.weight: Theme.fontWeightMedium
-                     color: root.contentColor
-@@ -55,16 +57,22 @@
-     onClicked: {
-         if (!audio)
-             return;
--        audio.muted = !audio.muted;
-+        if (isInput)
-+            AudioService.toggleMicButton(audio);
-+        else
-+            AudioService.toggleMute();
-     }
+                     anchors.left: parent.left
+                     anchors.leftMargin: CcMetrics.rowPaddingH
+diff --git clean/Modules/ControlCenter/Details/NetworkDetail.qml work/Modules/ControlCenter/Details/NetworkDetail.qml
+index d68156c..427fc1e 100644
+--- a/Modules/ControlCenter/Details/NetworkDetail.qml
++++ b/Modules/ControlCenter/Details/NetworkDetail.qml
+@@ -608,7 +608,7 @@ Item {
  
-     onWheel: wheelEvent => {
-         if (!audio)
-             return;
--        const current = audio.volume * 100;
-+        const current = percent;
-         const step = wheelEvent.angleDelta.y > 0 ? AudioService.wheelVolumeStep : -AudioService.wheelVolumeStep;
--        audio.muted = false;
--        audio.volume = Math.max(0, Math.min(maxVolume, current + step)) / 100;
-+        if (isInput) {
-+            AudioService.adjustMicLevel(audio, current + step);
-+        } else {
-+            AudioService.setVolume(current + step, true);
+                         readonly property bool isConnected: modelData.ssid === NetworkService.currentWifiSSID
+                         readonly property bool isConnecting: NetworkService.isWifiConnecting && NetworkService.connectingSSID === modelData.ssid
+-                        readonly property int signalStrength: modelData.signal || 0
++                        readonly property int signalStrength: isConnected ? NetworkService.wifiSignalStrength : (modelData.signal || 0)
+                         readonly property bool sharesQrCode: modelData.secured && modelData.saved && !(modelData.enterprise || false)
+ 
+                         width: parent?.width ?? column.width
+diff --git clean/Modules/ControlCenter/Widgets/CcEmptyState.qml work/Modules/ControlCenter/Widgets/CcEmptyState.qml
+index d7d039c..6d237f9 100644
+--- a/Modules/ControlCenter/Widgets/CcEmptyState.qml
++++ b/Modules/ControlCenter/Widgets/CcEmptyState.qml
+@@ -17,6 +17,10 @@ Item {
+     implicitHeight: Math.max(CcMetrics.emptyStateMinHeight, column.implicitHeight + Theme.spacingL * 2)
+     height: implicitHeight
+ 
++    ReadablePanel {
++        inset: Theme.spacingS
++    }
++
+     Column {
+         id: column
+         anchors.centerIn: parent
+diff --git clean/Modules/ControlCenter/Widgets/CcSectionLabel.qml work/Modules/ControlCenter/Widgets/CcSectionLabel.qml
+index f14bae9..9bf18c0 100644
+--- a/Modules/ControlCenter/Widgets/CcSectionLabel.qml
++++ b/Modules/ControlCenter/Widgets/CcSectionLabel.qml
+@@ -1,8 +1,15 @@
+ import QtQuick
++import qs.Common
+ import qs.Modules.ControlCenter
+ import qs.Modules.Settings.Widgets
+ 
+ SettingsSectionLabel {
+     topGap: CcMetrics.sectionLabelTopGap
+-    bottomGap: CcMetrics.sectionLabelBottomGap
++    bottomGap: CcMetrics.sectionLabelBottomGap + Theme.spacingXS
++    ReadablePanel {
++        z: -1
++        inset: 0
++        anchors.topMargin: Theme.spacingXS
++        anchors.bottomMargin: Theme.spacingXS
++    }
+ }
+diff --git clean/Modules/ControlCenter/Widgets/CcWidgetLibrary.qml work/Modules/ControlCenter/Widgets/CcWidgetLibrary.qml
+index 2182c9d..8c82336 100644
+--- a/Modules/ControlCenter/Widgets/CcWidgetLibrary.qml
++++ b/Modules/ControlCenter/Widgets/CcWidgetLibrary.qml
+@@ -36,6 +36,11 @@ Rectangle {
+         anchors.fill: parent
+         anchors.margins: Theme.spacingL
+ 
++        ReadablePanel {
++            anchors.fill: headerRow
++            inset: -Theme.spacingS
 +        }
-         wheelEvent.accepted = true;
-     }
-     expandedContent: Component {
---- a/Modules/ControlCenter/Widgets/AudioSliderRow.qml
-+++ b/Modules/ControlCenter/Widgets/AudioSliderRow.qml
-@@ -11,8 +11,8 @@
-     property bool playFeedback: false
++
+         Row {
+             id: headerRow
+             anchors.top: parent.top
+diff --git clean/Modules/DBar/Widgets/FocusedWindowContextMenu.qml work/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
+index 111723c..38c0463 100644
+--- a/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
++++ b/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
+@@ -136,13 +136,10 @@ DPopout {
+     onBackgroundClicked: close()
  
-     readonly property var audio: node?.audio ?? null
--    readonly property real volumePercent: audio ? Math.round(audio.volume * 100) : 0
--    readonly property bool audible: !!audio && !audio.muted && audio.volume > 0
-+    readonly property real volumePercent: audio ? (isInput ? Math.round(audio.volume * 100) : AudioService.outputPercent(audio.volume)) : 0
-+    readonly property bool audible: isInput ? !AudioService.micIsSilent(audio) : !AudioService.isSilent(node)
+     content: Component {
+-        Rectangle {
+-            id: contentRoot
+-
++        Item {
+             implicitWidth: 340
+             implicitHeight: contentColumn.implicitHeight + PopoutMetrics.contentPadding * 2
+             anchors.fill: parent
+-            color: "transparent"
+             focus: true
  
-     iconName: {
-         if (!isInput)
-@@ -20,7 +20,7 @@
-         return audible ? "mic" : "mic_off";
-     }
-     sliderLabel: isInput ? I18n.tr("Input Volume") : I18n.tr("Volume")
--    iconLabel: audio?.muted ? I18n.tr("Unmute") : I18n.tr("Mute")
-+    iconLabel: !audible ? I18n.tr("Unmute") : I18n.tr("Mute")
-     sliderEnabled: audio !== null
-     minimum: 0
-     maximum: maxVolume
-@@ -31,16 +31,28 @@
-         if (!audio)
-             return;
-         SessionData.suppressOSDTemporarily();
--        audio.muted = !audio.muted;
-+        if (isInput)
-+            AudioService.toggleMicButton(audio);
-+        else if (node === AudioService.sink)
-+            AudioService.toggleMute();
-+        else if (volumePercent === 0)
-+            AudioService.writeOutputLevel(audio, Math.max(1, AudioService.wheelVolumeStep), true);
-+        else
-+            audio.muted = !audio.muted;
-     }
+             Keys.onEscapePressed: event => {
+@@ -154,198 +151,293 @@ DPopout {
+                 id: contentColumn
+                 anchors.fill: parent
+                 anchors.margins: PopoutMetrics.contentPadding
+-                spacing: Theme.spacingS
++                spacing: Theme.spacingXXS
  
-     onSliderValueChanged: newValue => {
-         if (!audio)
-             return;
-         SessionData.suppressOSDTemporarily();
--        audio.volume = newValue / 100;
--        if (newValue > 0 && audio.muted)
--            audio.muted = false;
-+        if (isInput) {
-+            AudioService.adjustMicLevel(audio, newValue);
-+            return;
-+        }
-+        if (node === AudioService.sink)
-+            AudioService.setVolume(newValue, true);
-+        else
-+            AudioService.writeOutputLevel(audio, Math.round(newValue), true);
-         if (playFeedback)
-             AudioService.playVolumeChangeSoundIfEnabled();
-     }
---- a/Modules/DBar/Widgets/ControlCenterButton.qml
-+++ b/Modules/DBar/Widgets/ControlCenterButton.qml
-@@ -92,7 +92,7 @@
-                 return;
-             }
-             if (_vMic?.visible && pos.y >= _vMic.y && pos.y < _vMic.y + _vMic.height) {
--                AudioService.toggleMicMute();
-+                AudioService.toggleMicButton(AudioService.source?.audio);
-                 return;
-             }
-         } else if (_hRow) {
-@@ -102,7 +102,7 @@
-                 return;
-             }
-             if (_hMic?.visible && pos.x >= _hMic.x && pos.x < _hMic.x + _hMic.width) {
--                AudioService.toggleMicMute();
-+                AudioService.toggleMicButton(AudioService.source?.audio);
-                 return;
+-                Row {
++                DListRow {
++                    id: appHeader
+                     width: parent.width
+-                    spacing: Theme.spacingS
+-                    height: implicitHeight + Theme.spacingS
+-
+-                    AppIcon {
+-                        appId: root.appId
+-                        window: root.currentWindow
+-                        iconSize: Theme.iconSizeMedium
+-                    }
++                    height: Math.max(BarMetrics.menuRowHeight, appLabel.implicitHeight + Theme.spacingS * 2)
++                    Accessible.role: Accessible.Heading
++                    Accessible.name: root.appName
++
++                    Row {
++                        anchors.fill: parent
++                        anchors.leftMargin: Theme.spacingL
++                        anchors.rightMargin: Theme.spacingL
++                        spacing: Theme.spacingS
++
++                        IconImage {
++                            width: Theme.iconSizeMedium
++                            height: Theme.iconSizeMedium
++                            source: Paths.getAppIcon(root.appId, DesktopEntries.heuristicLookup(root.appId))
++                            asynchronous: true
++                            mipmap: true
++                            smooth: true
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
+ 
+-                    StyledText {
+-                        width: parent.width - Theme.iconSizeMedium - Theme.spacingS
+-                        text: root.appName
+-                        color: Theme.surfaceText
+-                        font.pixelSize: Theme.fontSizeMedium
+-                        font.weight: Theme.fontWeightMedium
+-                        elide: Text.ElideRight
+-                        maximumLineCount: 2
+-                        wrapMode: Text.Wrap
+-                        clip: true
++                        StyledText {
++                            id: appLabel
++                            width: Math.max(0, parent.width - Theme.iconSizeMedium - parent.spacing)
++                            text: root.appName
++                            color: appHeader.contentColor
++                            font.pixelSize: Theme.fontSizeMedium
++                            font.weight: Theme.fontWeightMedium
++                            elide: Text.ElideRight
++                            maximumLineCount: 2
++                            wrapMode: Text.Wrap
++                            clip: true
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
+                     }
+                 }
+ 
+-                Column {
+-                    width: parent.width
+-                    spacing: Theme.spacingXXS
+-
+-                    Repeater {
+-                        model: [
+-                            {
+-                                label: I18n.tr("App ID"),
+-                                value: root.appId,
+-                                copyable: !!root.appId,
+-                                copyTooltip: I18n.tr("Copy App ID", "tooltip in the focused window popout, copies the window's app ID")
+-                            },
+-                            {
+-                                label: I18n.tr("Title"),
+-                                value: root.windowTitle || I18n.tr("Untitled"),
+-                                copyable: !!root.windowTitle,
+-                                copyTooltip: I18n.tr("Copy Title", "tooltip in the focused window popout, copies the window title")
+-                            },
+-                            {
+-                                label: I18n.tr("PID", "Label for the process ID row in the focused window popout"),
+-                                value: root.pid > 0 ? root.pid.toString() : I18n.tr("Unavailable"),
+-                                copyable: root.pid > 0,
+-                                copyTooltip: I18n.tr("Copy PID")
++                Repeater {
++                    model: [
++                        {
++                            label: I18n.tr("App ID"),
++                            value: root.appId,
++                            copyable: !!root.appId
++                        },
++                        {
++                            label: I18n.tr("Title"),
++                            value: root.windowTitle || I18n.tr("Untitled"),
++                            copyable: !!root.windowTitle
++                        },
++                        {
++                            label: I18n.tr("PID", "Label for the process ID row in the focused window popout"),
++                            value: root.pid > 0 ? root.pid.toString() : I18n.tr("Unavailable"),
++                            copyable: root.pid > 0
++                        }
++                    ]
++
++                    delegate: DListRow {
++                        id: copyRow
++                        required property var modelData
++                        required property int index
++                        readonly property real labelWidth: Theme.iconButtonSize + Theme.iconSizeLarge
++
++                        width: contentColumn.width
++                        implicitHeight: BarMetrics.popoutRowHeight
++                        firstInGroup: index === 0
++                        lastInGroup: index === 2
++
++                        Row {
++                            anchors.fill: parent
++                            anchors.leftMargin: Theme.spacingL
++                            anchors.rightMargin: Theme.spacingL
++                            spacing: Theme.spacingS
++
++                            StyledText {
++                                width: copyRow.labelWidth
++                                text: copyRow.modelData.label
++                                color: copyRow.supportingContentColor
++                                font.pixelSize: Theme.fontSizeSmall
++                                anchors.verticalCenter: parent.verticalCenter
+                             }
+-                        ]
+-
+-                        delegate: DListItem {
+-                            id: copyRow
+-                            required property var modelData
+-                            required property int index
+-                            readonly property real labelWidth: Theme.iconButtonSize + Theme.iconSizeLarge
+-
+-                            width: contentColumn.width
+-                            implicitHeight: BarMetrics.popoutRowHeight
+-                            firstInGroup: index === 0
+-                            lastInGroup: index === 2
+-                            enabled: modelData.copyable
+-                            tooltipText: modelData.copyTooltip
+-                            Accessible.name: modelData.copyTooltip
+-                            onClicked: root.copyValue(modelData.value)
+-
+-                            Row {
+-                                anchors.fill: parent
+-                                anchors.leftMargin: Theme.spacingL
+-                                anchors.rightMargin: Theme.spacingL
+-                                spacing: Theme.spacingS
+-
+-                                StyledText {
+-                                    width: copyRow.labelWidth
+-                                    text: copyRow.modelData.label
+-                                    color: copyRow.supportingContentColor
+-                                    font.pixelSize: Theme.fontSizeSmall
+-                                    anchors.verticalCenter: parent.verticalCenter
+-                                }
+-
+-                                StyledText {
+-                                    width: parent.width - copyRow.labelWidth - Theme.spacingS
+-                                    text: copyRow.modelData.value
+-                                    color: copyRow.contentColor
+-                                    font.pixelSize: Theme.fontSizeSmall
+-                                    font.family: SettingsData.monoFontFamily
+-                                    wrapMode: Text.Wrap
+-                                    maximumLineCount: 2
+-                                    elide: Text.ElideMiddle
+-                                    clip: true
+-                                    anchors.verticalCenter: parent.verticalCenter
+-                                }
++
++                            StyledText {
++                                width: parent.width - copyRow.labelWidth - Theme.spacingS
++                                text: copyRow.modelData.value
++                                color: copyRow.contentColor
++                                font.pixelSize: Theme.fontSizeSmall
++                                font.family: SettingsData.monoFontFamily
++                                wrapMode: Text.Wrap
++                                maximumLineCount: 2
++                                elide: Text.ElideMiddle
++                                clip: true
++                                anchors.verticalCenter: parent.verticalCenter
+                             }
+                         }
++
++                        StateLayer {
++                            topLeftRadius: copyRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                            topRightRadius: topLeftRadius
++                            bottomLeftRadius: copyRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                            bottomRightRadius: bottomLeftRadius
++                            enabled: copyRow.modelData.copyable
++                            disabled: !copyRow.modelData.copyable
++                            onClicked: root.copyValue(copyRow.modelData.value)
++                        }
+                     }
+                 }
+ 
+-                Column {
+-                    visible: actionRepeater.count > 0
++                Rectangle {
+                     width: parent.width
+-                    spacing: Theme.spacingXXS
+-
+-                    Repeater {
+-                        id: actionRepeater
+-
+-                        model: {
+-                            const items = [];
+-                            if (root.scratchpadName !== "") {
+-                                items.push({
+-                                    icon: "outbox",
+-                                    text: I18n.tr("Move out of scratchpad", "window context menu action, brings the window back from the special workspace"),
+-                                    run: () => {
+-                                        CompositorService.moveWindowOutOfSpecial(root.currentWindow);
+-                                        root.close();
+-                                    }
+-                                });
+-                            } else {
+-                                for (const name of CompositorService.specialWorkspaceNames) {
+-                                    items.push({
+-                                        icon: "inbox",
+-                                        text: name === "special" ? I18n.tr("Move to scratchpad", "window context menu action, sends the window to the unnamed special workspace") : I18n.tr("Move to scratchpad: %1", "%1 is the named special workspace").arg(name),
+-                                        run: () => {
+-                                            CompositorService.moveWindowToSpecial(root.currentWindow, name);
+-                                            root.close();
+-                                        }
+-                                    });
+-                                }
++                    height: Theme.dividerWidth
++                    color: Theme.outlineMedium
++                }
++
++                DListRow {
++                    id: outRow
++                    firstInGroup: true
++                    lastInGroup: false
++                    visible: root.scratchpadName !== ""
++                    width: parent.width
++                    height: BarMetrics.menuRowHeight
++
++                    Row {
++                        anchors.fill: parent
++                        anchors.leftMargin: Theme.spacingS
++                        spacing: Theme.spacingS
++
++                        DIcon {
++                            name: "outbox"
++                            size: Theme.iconSizeSmall
++                            color: outRow.contentColor
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
++
++                        StyledText {
++                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                            elide: Text.ElideMiddle
++                            text: I18n.tr("Move out of scratchpad", "window context menu action, brings the window back from the special workspace")
++                            color: outRow.contentColor
++                            font.pixelSize: Theme.fontSizeSmall
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
++                    }
++
++                    StateLayer {
++                        topLeftRadius: outRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        topRightRadius: topLeftRadius
++                        bottomLeftRadius: outRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        bottomRightRadius: bottomLeftRadius
++                        onClicked: {
++                            CompositorService.moveWindowOutOfSpecial(root.currentWindow);
++                            root.close();
++                        }
++                    }
++                }
++
++                Repeater {
++                    id: destinations
++                    model: root.scratchpadName !== "" ? [] : CompositorService.specialWorkspaceNames
++
++                    DListRow {
++                        id: destinationRow
++                        firstInGroup: index === 0
++                        lastInGroup: false
++                        required property int index
++                        required property string modelData
++
++                        width: parent.width
++                        height: BarMetrics.menuRowHeight
++
++                        Row {
++                            anchors.fill: parent
++                            anchors.leftMargin: Theme.spacingS
++                            spacing: Theme.spacingS
++
++                            DIcon {
++                                name: "inbox"
++                                size: Theme.iconSizeSmall
++                                color: destinationRow.contentColor
++                                anchors.verticalCenter: parent.verticalCenter
+                             }
+-                            if (CompositorService.supportsWindowRules) {
+-                                items.push({
+-                                    isRule: true,
+-                                    run: () => root.openWindowRule()
+-                                });
++
++                            StyledText {
++                                width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                                elide: Text.ElideMiddle
++                                text: modelData === "special" ? I18n.tr("Move to scratchpad", "window context menu action, sends the window to the unnamed special workspace") : I18n.tr("Move to scratchpad: %1", "%1 is the named special workspace").arg(modelData)
++                                color: destinationRow.contentColor
++                                font.pixelSize: Theme.fontSizeSmall
++                                anchors.verticalCenter: parent.verticalCenter
+                             }
+-                            return items;
+                         }
+ 
+-                        delegate: ActionItem {
+-                            required property var modelData
+-                            required property int index
+-
+-                            width: contentColumn.width
+-                            firstInGroup: index === 0
+-                            lastInGroup: index === actionRepeater.count - 1
+-                            // The rule lookup resolves after opening; binding here keeps the model, and the hovered row, intact.
+-                            iconName: modelData.isRule ? (root.hasMatchingRule ? "edit" : "rule") : modelData.icon
+-                            text: modelData.isRule ? (root.hasMatchingRule ? I18n.tr("Edit Window Rule") : I18n.tr("Add window rule")) : modelData.text
+-                            onClicked: modelData.run()
++                        StateLayer {
++                            topLeftRadius: destinationRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                            topRightRadius: topLeftRadius
++                            bottomLeftRadius: destinationRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                            bottomRightRadius: bottomLeftRadius
++                            onClicked: {
++                                CompositorService.moveWindowToSpecial(root.currentWindow, modelData);
++                                root.close();
++                            }
+                         }
+                     }
+                 }
+ 
+-                ActionItem {
++                DListRow {
++                    id: ruleRow
++                    firstInGroup: root.scratchpadName === "" && destinations.count === 0
++                    lastInGroup: false
++                    visible: CompositorService.supportsWindowRules
+                     width: parent.width
+-                    enabled: root.pid > 0
+-                    idleContentColor: Theme.error
+-                    iconName: "close"
+-                    text: I18n.tr("Kill Process")
+-                    onClicked: root.killWindow()
+-                }
+-            }
+-        }
+-    }
++                    height: BarMetrics.menuRowHeight
++
++                    Row {
++                        anchors.fill: parent
++                        anchors.leftMargin: Theme.spacingS
++                        spacing: Theme.spacingS
++
++                        DIcon {
++                            name: root.hasMatchingRule ? "edit" : "rule"
++                            size: Theme.iconSizeSmall
++                            color: ruleRow.contentColor
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
+ 
+-    component ActionItem: DListItem {
+-        id: actionItem
++                        StyledText {
++                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                            elide: Text.ElideMiddle
++                            text: root.hasMatchingRule ? I18n.tr("Edit Window Rule") : I18n.tr("Add window rule")
++                            color: ruleRow.contentColor
++                            font.pixelSize: Theme.fontSizeSmall
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
++                    }
+ 
+-        property string iconName: ""
++                    StateLayer {
++                        topLeftRadius: ruleRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        topRightRadius: topLeftRadius
++                        bottomLeftRadius: ruleRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        bottomRightRadius: bottomLeftRadius
++                        onClicked: root.openWindowRule()
++                    }
++                }
+ 
+-        Accessible.name: text
++                DListRow {
++                    id: killRow
++                    firstInGroup: !ruleRow.visible && root.scratchpadName === "" && destinations.count === 0
++                    lastInGroup: true
++                    width: parent.width
++                    height: BarMetrics.menuRowHeight
++
++                    Row {
++                        anchors.fill: parent
++                        anchors.leftMargin: Theme.spacingS
++                        spacing: Theme.spacingS
++
++                        DIcon {
++                            name: "close"
++                            size: Theme.iconSizeSmall
++                            color: Theme.isLightColor(Theme.cardSurface) ? "#a61b26" : "#ffb4ab"
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
+ 
+-        Row {
+-            anchors.fill: parent
+-            anchors.leftMargin: Theme.spacingL
+-            anchors.rightMargin: Theme.spacingL
+-            spacing: Theme.spacingS
+-
+-            DIcon {
+-                name: actionItem.iconName
+-                size: Theme.iconSizeSmall
+-                color: actionItem.contentColor
+-                anchors.verticalCenter: parent.verticalCenter
+-            }
++                        StyledText {
++                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
++                            elide: Text.ElideMiddle
++                            text: I18n.tr("Kill Process")
++                            color: Theme.isLightColor(Theme.cardSurface) ? "#a61b26" : "#ffb4ab"
++                            font.pixelSize: Theme.fontSizeSmall
++                            anchors.verticalCenter: parent.verticalCenter
++                        }
++                    }
+ 
+-            StyledText {
+-                width: parent.width - Theme.iconSizeSmall - Theme.spacingS
+-                text: actionItem.text
+-                color: actionItem.contentColor
+-                font.pixelSize: Theme.fontSizeSmall
+-                elide: Text.ElideRight
+-                anchors.verticalCenter: parent.verticalCenter
++                    StateLayer {
++                        topLeftRadius: killRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        topRightRadius: topLeftRadius
++                        bottomLeftRadius: killRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
++                        bottomRightRadius: bottomLeftRadius
++                        stateColor: Theme.error
++                        enabled: root.pid > 0
++                        disabled: root.pid <= 0
++                        onClicked: root.killWindow()
++                    }
++                }
              }
          }
-@@ -151,7 +151,7 @@
-     function getMicIconName() {
-         if (!AudioService.source?.audio)
-             return "mic";
--        if (AudioService.source.audio.muted || AudioService.source.audio.volume === 0)
-+        if (AudioService.micIsSilent(AudioService.source.audio))
-             return "mic_off";
-         return "mic";
      }
-@@ -159,7 +159,7 @@
-     function getMicIconColor() {
-         if (!AudioService.source?.audio)
-             return Theme.surfaceText;
--        if (AudioService.source.audio.muted || AudioService.source.audio.volume === 0)
-+        if (AudioService.micIsSilent(AudioService.source.audio))
-             return Theme.surfaceText;
-         return Theme.widgetIconColor;
-     }
-@@ -214,10 +214,9 @@
+diff --git clean/Modules/DBar/Widgets/PrivacyIndicator.qml work/Modules/DBar/Widgets/PrivacyIndicator.qml
+index 78d6f6a..1b5c9cf 100644
+--- a/Modules/DBar/Widgets/PrivacyIndicator.qml
++++ b/Modules/DBar/Widgets/PrivacyIndicator.qml
+@@ -247,7 +247,7 @@ BasePill {
+         width: tooltipText.contentWidth + Theme.spacingM * 2
+         height: tooltipText.contentHeight + Theme.spacingS * 2
+         radius: Theme.cornerRadius
+-        color: Theme.readableSurface
++        color: Theme.tooltipSurface
+         border.color: Theme.outlineMedium
+         border.width: 1
+         visible: false
+@@ -261,7 +261,7 @@ BasePill {
+             anchors.centerIn: parent
+             text: PrivacyService.getPrivacySummary()
+             font.pixelSize: Theme.barTextSize(barThickness, barConfig?.fontScale, barConfig?.maximizeWidgetText)
+-            color: root.contentColor
++            color: Theme.tooltipText
          }
  
-         const maxVol = AudioService.sinkMaxVolume;
--        const currentVolume = AudioService.sink.audio.volume * 100;
-+        const currentVolume = AudioService.sinkVolumePercent;
-         const newVolume = delta > 0 ? Math.min(maxVol, currentVolume + step) : Math.max(0, currentVolume - step);
--        AudioService.sink.audio.muted = false;
--        AudioService.sink.audio.volume = newVolume / 100;
-+        AudioService.setVolume(newVolume, true);
-         AudioService.playVolumeChangeSoundIfEnabled();
+         Rectangle {
+diff --git clean/Modules/DDash/DDashPopout.qml work/Modules/DDash/DDashPopout.qml
+index b70e11f..ac69b98 100644
+--- a/Modules/DDash/DDashPopout.qml
++++ b/Modules/DDash/DDashPopout.qml
+@@ -591,6 +591,8 @@ DPopout {
+                         DNavigationBar {
+                             id: tabBar
+ 
++                            spacing: Theme.spacingS
++                            tilePalette: Theme.navigationTiles
+                             width: parent.width
+                             height: parent.height
+                             editable: !root.editMode
+diff --git clean/Modules/DDash/DashPageTitle.qml work/Modules/DDash/DashPageTitle.qml
+index aa19e39..a184f4a 100644
+--- a/Modules/DDash/DashPageTitle.qml
++++ b/Modules/DDash/DashPageTitle.qml
+@@ -41,6 +41,11 @@ Item {
+         }
      }
  
-@@ -239,8 +238,7 @@
- 
-         const currentVolume = AudioService.source.audio.volume * 100;
-         const newVolume = delta > 0 ? Math.min(100, currentVolume + step) : Math.max(0, currentVolume - step);
--        AudioService.source.audio.muted = false;
--        AudioService.source.audio.volume = newVolume / 100;
-+        AudioService.adjustMicLevel(AudioService.source.audio, newVolume);
-         AudioService.micVolumeChanged();
-     }
- 
-@@ -556,7 +554,7 @@
-                         NumericText {
-                             id: audioPercentV
-                             visible: verticalGroupItem.modelData.id === "audio" && root.showAudioPercent && isFinite(AudioService.sink?.audio?.volume)
--                            text: Math.round((AudioService.sink?.audio?.volume ?? 0) * 100) + "%"
-+                            text: AudioService.sinkVolumePercent + "%"
-                             reserveText: "100%"
-                             font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
-                             color: Theme.widgetTextColor
-@@ -755,7 +753,7 @@
-                                 NumericText {
-                                     id: audioPercent
-                                     visible: root.showAudioPercent && isFinite(AudioService.sink?.audio?.volume)
--                                    text: Math.round((AudioService.sink?.audio?.volume ?? 0) * 100) + "%"
-+                                    text: AudioService.sinkVolumePercent + "%"
-                                     reserveText: "100%"
-                                     font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
-                                     color: Theme.widgetTextColor
++    ReadablePanel {
++        z: -1
++        inset: 0
++    }
++
+     StyledText {
+         anchors.left: titleIcon.right
+         anchors.right: parent.right
+diff --git clean/Modules/DDash/Media/MediaChromeBase.qml work/Modules/DDash/Media/MediaChromeBase.qml
+index ce9a19a..f43bfc1 100644
 --- a/Modules/DDash/Media/MediaChromeBase.qml
 +++ b/Modules/DDash/Media/MediaChromeBase.qml
-@@ -79,6 +79,7 @@
+@@ -81,6 +81,7 @@ Item {
                  stableHeight: root.baseHeight
                  activePlayer: root.activePlayer
                  artUrl: root.artUrl
 +                blurEnabled: false
              }
          }
+     }
+diff --git clean/Modules/DDash/Media/MediaEmptyState.qml work/Modules/DDash/Media/MediaEmptyState.qml
+index 6e52103..0edc5bf 100644
+--- a/Modules/DDash/Media/MediaEmptyState.qml
++++ b/Modules/DDash/Media/MediaEmptyState.qml
+@@ -12,7 +12,15 @@ Item {
+     readonly property real textSize: Theme.fontSizeXXLarge
+     readonly property color inkColor: Theme.onSurfaceVariant
  
++    ReadablePanel {
++        anchors.fill: undefined
++        anchors.centerIn: parent
++        width: Math.min(root.width, Math.max(sleepingCat.width, emptyLabel.paintedWidth) + Theme.spacingXL * 2)
++        height: emptyGroup.height + Theme.spacingL * 2
++    }
++
+     Column {
++        id: emptyGroup
+         anchors.centerIn: parent
+         width: parent.width - Theme.spacingL * 2
+         spacing: Theme.spacingXXS
+@@ -44,6 +52,7 @@ Item {
+         }
+ 
+         StyledText {
++            id: emptyLabel
+             width: parent.width
+             text: I18n.tr("No media found.", "Media player empty state when no player is running")
+             color: root.inkColor
+diff --git clean/Modules/DDash/Media/MediaSinkMute.qml work/Modules/DDash/Media/MediaSinkMute.qml
+index 2d6682a..4a24852 100644
+--- a/Modules/DDash/Media/MediaSinkMute.qml
++++ b/Modules/DDash/Media/MediaSinkMute.qml
+@@ -10,6 +10,6 @@ MouseArea {
+         if (!AudioService.sink?.audio)
+             return;
+         SessionData.suppressOSDTemporarily();
+-        AudioService.sink.audio.muted = !AudioService.sink.audio.muted;
++        AudioService.toggleMute();
+     }
+ }
+diff --git clean/Modules/DDash/MediaPlayerTab.qml work/Modules/DDash/MediaPlayerTab.qml
+index 3c2a949..08b0244 100644
 --- a/Modules/DDash/MediaPlayerTab.qml
 +++ b/Modules/DDash/MediaPlayerTab.qml
-@@ -44,9 +44,25 @@
+@@ -47,9 +47,25 @@ Item {
          const id = activePlayer.identity.toLowerCase();
          return id.includes("chrome") || id.includes("chromium");
      }
 -    readonly property bool volumeAvailable: !!((activePlayer && activePlayer.volumeSupported && !__isChromeBrowser) || (AudioService.sink && AudioService.sink.audio))
 -    readonly property bool usePlayerVolume: activePlayer && activePlayer.volumeSupported && !__isChromeBrowser
--    readonly property real reportedVolume: usePlayerVolume ? activePlayer.volume : (AudioService.sink?.audio?.volume ?? 0)
+-    readonly property real reportedVolume: usePlayerVolume ? activePlayer.volume : AudioService.getNodeVolume(AudioService.sink)
 +    readonly property bool isBravePlayer: activePlayer?.identity?.toLowerCase() === "brave" ||
 +        /^org\.mpris\.MediaPlayer2\.brave(?:\.|$)/.test(activePlayer?.dbusName ?? "")
 +    // Brave exposes MPRIS Volume but ignores writes. Control its playback streams instead.
@@ -364,7 +1280,7 @@
      readonly property real currentVolume: pendingVolume >= 0 ? pendingVolume : reportedVolume
      readonly property real maxVolumePercent: usePlayerVolume ? 100 : AudioService.sinkMaxVolume
  
-@@ -59,7 +75,7 @@
+@@ -62,7 +78,7 @@ Item {
              clearPendingVolume();
      }
  
@@ -373,16 +1289,14 @@
      onActivePlayerChanged: clearPendingVolume()
  
      implicitWidth: DashMetrics.contentWidthFor(SettingsData.showWeekNumber, DashMetrics.panelColumnsFor(entryId))
-@@ -220,18 +236,21 @@
+@@ -223,18 +239,19 @@ Item {
              return;
          const clamped = Math.min(maxVolumePercent / 100, Math.max(0, ratio));
          SessionData.suppressOSDTemporarily();
 -        if (usePlayerVolume) {
 +        if (isBravePlayer) {
 +            for (const node of braveStreams) {
-+                node.audio.volume = AudioService.outputLevel(clamped);
-+                if (clamped > 0)
-+                    node.audio.muted = false;
++                AudioService.writeOutputLevel(node.audio, clamped * 100, true);
 +            }
 +            return;
 +        }
@@ -395,14 +1309,14 @@
 -        const audio = AudioService.sink?.audio;
 -        if (!audio)
 -            return;
--        audio.volume = clamped;
+-        AudioService.setNodeVolume(AudioService.sink, clamped);
 -        if (clamped > 0)
 -            audio.muted = false;
 +        AudioService.setVolume(clamped * 100, true);
      }
  
      function adjustVolume(step) {
-@@ -257,9 +276,16 @@
+@@ -244,9 +261,16 @@ Item {
      function toggleMute() {
          if (!volumeAvailable)
              return;
@@ -421,9 +1335,426 @@
              return;
          }
          if (currentVolume > 0) {
+diff --git clean/Modules/DDash/WallpaperTab.qml work/Modules/DDash/WallpaperTab.qml
+index 7cc8f5f..0f7b829 100644
+--- a/Modules/DDash/WallpaperTab.qml
++++ b/Modules/DDash/WallpaperTab.qml
+@@ -983,7 +983,7 @@ Item {
+                         text: root.wallpaperCount > 0 ? (root.wallpaperCount === 1 ? I18n.tr("%1 wallpaper  •  %2 / %3", "singular, %1 is 1, %2 current page, %3 total pages").arg(root.wallpaperCount).arg(root.currentPage + 1).arg(root.totalPages) : I18n.tr("%1 wallpapers  •  %2 / %3", "plural, %1 is a count, %2 current page, %3 total pages").arg(root.wallpaperCount).arg(root.currentPage + 1).arg(root.totalPages)) : I18n.tr("No wallpapers")
+                         buttonHeight: DashMetrics.wallpaperControlSize
+                         horizontalPadding: Theme.spacingS
+-                        backgroundColor: "transparent"
++                        backgroundColor: Theme.ccPillInactiveBg
+                         textColor: Theme.onSurfaceVariant
+                         onClicked: {
+                             if (root.totalPages <= 1)
+@@ -1120,8 +1120,11 @@ Item {
+             }
+ 
+             StyledText {
+-                width: parent.width
++                width: Math.min(parent.width, implicitWidth + Theme.spacingL * 2)
++                anchors.horizontalCenter: parent.horizontalCenter
+                 height: DashMetrics.wallpaperFilenameHeight
++                verticalAlignment: Text.AlignVCenter
++                ReadablePanel { inset: 0; z: -1 }
+                 text: root.selectedFileName
+                 font.pixelSize: Theme.fontSizeSmall
+                 color: Theme.onSurfaceVariant
+@@ -1213,6 +1216,7 @@ Item {
+     }
+ 
+     component FooterButton: DActionButton {
++        backgroundColor: Theme.ccPillInactiveBg
+         anchors.verticalCenter: parent.verticalCenter
+         iconSize: DashMetrics.wallpaperControlIconSize
+         buttonSize: DashMetrics.wallpaperControlSize
+@@ -1221,6 +1225,7 @@ Item {
+ 
+     component SearchButton: DActionButton {
+         focusPolicy: Qt.TabFocus
++        backgroundColor: Theme.ccPillInactiveBg
+         anchors.verticalCenter: parent.verticalCenter
+         z: 2
+         iconSize: Theme.iconSizeSmall
+diff --git clean/Modules/DIsland/IslandSystemSource.qml work/Modules/DIsland/IslandSystemSource.qml
+index 885c154..e91d536 100644
+--- a/Modules/DIsland/IslandSystemSource.qml
++++ b/Modules/DIsland/IslandSystemSource.qml
+@@ -40,9 +40,9 @@ QtObject {
+     readonly property bool levelActivity: volumeActivity || micActivity || brightnessActivity || mediaVolumeActivity
+     readonly property var mediaPlayer: MprisController.activePlayer
+     readonly property var audio: volumeActivity ? AudioService.sink?.audio : (micActivity ? AudioService.source?.audio : null)
+-    readonly property bool available: levelActivity ? (brightnessActivity ? BrightnessService.brightnessAvailable : (mediaVolumeActivity ? (mediaPlayer?.volumeSupported ?? false) : !!audio)) : true
+-    readonly property bool muted: mediaVolumeActivity ? (!!mediaPlayer && (mediaPlayer.volume ?? 0) === 0) : (!!audio && (audio.muted ?? false))
+-    readonly property bool mutable: volumeActivity || micActivity || mediaVolumeActivity
++    readonly property bool available: levelActivity ? (brightnessActivity ? BrightnessService.brightnessAvailable : !!audio) : true
++    readonly property bool muted: volumeActivity ? AudioService.sinkSilent : !!audio && (audio.muted ?? false)
++    readonly property bool mutable: volumeActivity || micActivity
+     readonly property real value: {
+         switch (kind) {
+         case "volume":
+@@ -289,7 +289,7 @@ QtObject {
+         SessionData.suppressOSDTemporarily();
+         switch (kind) {
+         case "volume":
+-            AudioService.setVolume(Math.round(clampedRatio * maximum));
++            AudioService.setVolume(Math.round(clampedRatio * maximum), true);
+             return;
+         case "mic":
+             AudioService.setMicVolume(Math.round(clampedRatio * maximum));
+diff --git clean/Modules/Dock/DockEditChrome.qml work/Modules/Dock/DockEditChrome.qml
+index eec25b9..47ae984 100644
+--- a/Modules/Dock/DockEditChrome.qml
++++ b/Modules/Dock/DockEditChrome.qml
+@@ -30,6 +30,10 @@ Rectangle {
+         onClicked: mouse => mouse.accepted = true
+     }
+ 
++    ReadablePanel {
++        inset: Theme.spacingXS
++    }
++
+     Row {
+         id: content
+         anchors.centerIn: parent
+diff --git clean/Modules/Lock/Lock.qml work/Modules/Lock/Lock.qml
+index 5ed1ca1..2ad8249 100644
+--- a/Modules/Lock/Lock.qml
++++ b/Modules/Lock/Lock.qml
+@@ -17,10 +17,16 @@ Scope {
+     property bool inputRevealed: false
+     property bool shouldLock: false
+ 
+-    onSharedPasswordBufferChanged: {
+-        if (!powerOffFadeTimer.running)
+-            return;
+-        cancelPowerOffFade();
++    function noteLockActivity() {
++        if (powerOffFadeTimer.running)
++            cancelPowerOffFade();
++        IdleService.noteLockActivity();
++    }
++
++    onSharedPasswordBufferChanged: noteLockActivity()
++    onInputRevealedChanged: {
++        if (inputRevealed)
++            noteLockActivity();
+     }
+ 
+     onShouldLockChanged: {
+@@ -368,6 +374,8 @@ Scope {
+         }
+ 
+         function onSessionResumed() {
++            if (root.shouldLock)
++                root.noteLockActivity();
+             if (!shouldLock || sessionLock.locked)
+                 return;
+             resumeRelockTimer.restart();
+diff --git clean/Modules/Lock/LockScreenBackground.qml work/Modules/Lock/LockScreenBackground.qml
+index 46dbc01..0e9b9f3 100644
+--- a/Modules/Lock/LockScreenBackground.qml
++++ b/Modules/Lock/LockScreenBackground.qml
+@@ -12,6 +12,11 @@ Item {
+     id: root
+     property string screenName: ""
+     property bool asynchronous: false
++    property bool wallpaperOnly: false
++    property real effectStrength: wallpaperOnly ? 0 : 1
++    Behavior on effectStrength {
++        NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
++    }
+     readonly property bool hasCustomWallpaper: SettingsData.lockScreenWallpaperPath !== ""
+ 
+     function encodeFileUrl(path) {
+@@ -49,7 +54,7 @@ Item {
+ 
+         sourceComponent: DBackdrop {
+             screenName: root.screenName
+-            blur: Theme.lockScreenBlur
++            blur: Theme.lockScreenBlur * root.effectStrength
+             blurMax: Theme.lockScreenBlurMax
+         }
+     }
+@@ -82,7 +87,7 @@ Item {
+         layer.effect: MultiEffect {
+             autoPaddingEnabled: false
+             blurEnabled: true
+-            blur: Theme.lockScreenBlur
++            blur: Theme.lockScreenBlur * root.effectStrength
+             blurMax: Theme.lockScreenBlurMax
+             blurMultiplier: 1
+         }
+@@ -157,7 +162,7 @@ Item {
+     Rectangle {
+         anchors.fill: parent
+         color: Theme.screenOffColor
+-        opacity: Theme.lockScreenScrimAlpha
++        opacity: Theme.lockScreenScrimAlpha * root.effectStrength
+         visible: !root.baked
+     }
+ 
+diff --git clean/Modules/Lock/LockScreenContent.qml work/Modules/Lock/LockScreenContent.qml
+index b208242..a940999 100644
+--- a/Modules/Lock/LockScreenContent.qml
++++ b/Modules/Lock/LockScreenContent.qml
+@@ -14,11 +14,24 @@ FocusScope {
+ 
+     property string passwordBuffer: ""
+     property bool inputRevealed: false
++    readonly property bool wallpaperOnly: !demoMode && !inputRevealed
+     signal inputRevealRequested(bool revealed)
+ 
+     function setInputRevealed(revealed) {
+         inputRevealRequested(revealed);
+     }
++
++    function dismissControls() {
++        if (demoMode || unlocking || pam?.authBusy || pam?.u2fPending || pam?.awaitingUserInput)
++            return;
++        passwordEdited("");
++        setInputRevealed(false);
++    }
++
++    onWallpaperOnlyChanged: {
++        if (!demoMode && !unlocking)
++            Qt.callLater(root.focusPasswordField);
++    }
+     property bool demoMode: false
+     property bool greeterPreview: false
+     property var pam: demoPam
+@@ -48,9 +61,12 @@ FocusScope {
+     }
+ 
+     function focusPasswordField() {
+-        if (demoMode)
++        if (demoMode || !enabled || powerMenu.isVisible || switchUserPicker.shouldBeVisible)
+             return;
+-        authWidget?.focusPasswordField();
++        if (wallpaperOnly)
++            wallpaperTap.forceActiveFocus();
++        else
++            authWidget?.focusPasswordField();
+     }
+ 
+     function showPowerMenu() {
+@@ -141,9 +157,35 @@ FocusScope {
+         id: background
+         anchors.fill: parent
+         screenName: root.screenName
++        wallpaperOnly: root.wallpaperOnly
++    }
++
++    // Sit behind the widgets so their buttons and text input keep normal clicks.
++    MouseArea {
++        id: wallpaperTap
++        anchors.fill: parent
++        enabled: !root.demoMode && !root.unlocking && !powerMenu.isVisible && !switchUserPicker.shouldBeVisible
++        focus: root.wallpaperOnly
++        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
++        onClicked: mouse => {
++            if (root.wallpaperOnly)
++                root.setInputRevealed(true);
++            else if (!widgetLayer.childAt(mouse.x, mouse.y)?.widgetType)
++                root.dismissControls();
++        }
+     }
+ 
+     Keys.onPressed: event => {
++        if (root.wallpaperOnly && wallpaperTap.enabled) {
++            event.accepted = true;
++            root.setInputRevealed(true);
++            return;
++        }
++        if (!root.demoMode && event.key === Qt.Key_Escape && wallpaperTap.enabled) {
++            root.dismissControls();
++            event.accepted = true;
++            return;
++        }
+         if (widgetLayer.handleKey(event)) {
+             event.accepted = true;
+             return;
+@@ -157,7 +199,13 @@ FocusScope {
+     WidgetEditLayer {
+         id: widgetLayer
+         anchors.fill: parent
+-        focus: true
++        // Keep the widgets loaded so the password field is ready on the first click.
++        enabled: !root.wallpaperOnly
++        focus: !root.wallpaperOnly
++        opacity: root.wallpaperOnly ? 0 : 1
++        Behavior on opacity {
++            NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
++        }
+         screenName: root.screenName
+         lockScreen: true
+         greeter: root.greeterPreview
+@@ -222,6 +270,19 @@ FocusScope {
+         }
+     }
+ 
++    Shortcut {
++        sequence: "Meta+X"
++        context: Qt.WindowShortcut
++        autoRepeat: false
++        enabled: root.enabled && !root.demoMode && !root.unlocking && !!root.sessionLock
++        onActivated: {
++            if (powerMenu.isVisible)
++                powerMenu.hide();
++            else
++                root.showPowerMenu();
++        }
++    }
++
+     LockPowerMenu {
+         id: powerMenu
+         expressive: true
+diff --git clean/Modules/Lock/Widgets/LockAuthWidget.qml work/Modules/Lock/Widgets/LockAuthWidget.qml
+index 37dc4c2..6b396c4 100644
+--- a/Modules/Lock/Widgets/LockAuthWidget.qml
++++ b/Modules/Lock/Widgets/LockAuthWidget.qml
+@@ -81,11 +81,19 @@ Item {
+     }
+ 
+     function focusPasswordField() {
+-        if (demoMode)
++        if (demoMode || lockHost?.wallpaperOnly)
+             return;
+         passwordField.forceActiveFocus();
+     }
+ 
++    onInputRevealedChanged: {
++        if (!inputRevealed && !demoMode) {
++            passwordBox.showPassword = false;
++            if (keyboardController.isKeyboardActive)
++                keyboardController.hide();
++        }
++    }
++
+     function currentAuthFeedbackText() {
+         if (!pam)
+             return "";
+diff --git clean/Modules/Lock/Widgets/LockNotificationsWidget.qml work/Modules/Lock/Widgets/LockNotificationsWidget.qml
+index 50da0b2..1441380 100644
+--- a/Modules/Lock/Widgets/LockNotificationsWidget.qml
++++ b/Modules/Lock/Widgets/LockNotificationsWidget.qml
+@@ -76,7 +76,7 @@ Item {
+         height: Theme.buttonHeightXS
+         width: contentWidth + Theme.spacingM * 2
+         radius: Theme.cornerRadiusM
+-        color: Theme.notificationFloatingSurface
++        color: Theme.notificationForegroundLayers ? Theme.ccPillInactiveBg : Theme.notificationFloatingSurface
+         border.width: Theme.layerOutlineWidth
+         border.color: Theme.outlineVariant
+ 
+@@ -238,7 +238,7 @@ Item {
+                 width: countRow.implicitWidth + Theme.spacingL * 2
+                 height: Theme.buttonHeightS
+                 radius: Theme.fullRadius(width, height)
+-                color: Theme.notificationFloatingSurface
++                color: Theme.notificationForegroundLayers ? Theme.ccPillInactiveBg : Theme.notificationFloatingSurface
+                 border.width: Theme.layerOutlineWidth
+                 border.color: Theme.outlineVariant
+                 scale: Math.min(1, parent.width / width, parent.height / height)
+diff --git clean/Modules/Notifications/Center/HistoryNotificationList.qml work/Modules/Notifications/Center/HistoryNotificationList.qml
+index 0899354..bbc6d44 100644
+--- a/Modules/Notifications/Center/HistoryNotificationList.qml
++++ b/Modules/Notifications/Center/HistoryNotificationList.qml
+@@ -262,6 +262,7 @@ Item {
+             }
+ 
+             NotificationEmptyState {
++                nested: root.nested
+                 parent: historyListView
+                 visible: historyListView.count === 0
+             }
+diff --git clean/Modules/Notifications/Center/KeyboardNavigatedNotificationList.qml work/Modules/Notifications/Center/KeyboardNavigatedNotificationList.qml
+index eed89b6..ca7c54d 100644
+--- a/Modules/Notifications/Center/KeyboardNavigatedNotificationList.qml
++++ b/Modules/Notifications/Center/KeyboardNavigatedNotificationList.qml
+@@ -133,6 +133,7 @@ DListView {
+     }
+ 
+     NotificationEmptyState {
++        nested: listView.nested
+         parent: listView
+         visible: listView.count === 0
+     }
+diff --git clean/Modules/Notifications/Center/NotificationEmptyState.qml work/Modules/Notifications/Center/NotificationEmptyState.qml
+index 57cb4ec..e11d9c1 100644
+--- a/Modules/Notifications/Center/NotificationEmptyState.qml
++++ b/Modules/Notifications/Center/NotificationEmptyState.qml
+@@ -9,9 +9,17 @@ Item {
+     anchors.fill: parent
+     visible: NotificationService.notifications.length === 0
+ 
++    property bool nested: false
++
++    ReadablePanel {
++        showPanel: !root.nested
++        anchors.fill: emptyGroup
++        inset: -Theme.spacingL
++    }
++
+     Column {
++        id: emptyGroup
+         anchors.centerIn: parent
+-        width: parent.width
+         spacing: Theme.spacingM
+ 
+         DIcon {
+diff --git clean/Modules/Notifications/Popup/NotificationPopup.qml work/Modules/Notifications/Popup/NotificationPopup.qml
+index 0bdc584..e7ee481 100644
+--- a/Modules/Notifications/Popup/NotificationPopup.qml
++++ b/Modules/Notifications/Popup/NotificationPopup.qml
+@@ -696,6 +696,15 @@ Item {
+             radius: win.connectedFrameMode ? Theme.connectedSurfaceRadius : NotificationMetrics.popupRadius
+             color: "transparent"
+ 
++            // Preserve the transparent outer frame and the notification hit area.
++            Rectangle {
++                anchors.fill: parent
++                anchors.margins: Math.min(Theme.spacingS, NotificationMetrics.cardPadding / 2)
++                radius: Math.max(0, cardSurface.radius - anchors.margins / 2)
++                color: Theme.ccPillInactiveBg
++                visible: Theme.notificationForegroundLayers
++            }
++
+             HoverHandler {
+                 id: cardHoverHandler
+ 
+diff --git clean/Modules/OSD/MicVolumeOSD.qml work/Modules/OSD/MicVolumeOSD.qml
+index ed19f3c..4c01bb2 100644
+--- a/Modules/OSD/MicVolumeOSD.qml
++++ b/Modules/OSD/MicVolumeOSD.qml
+@@ -8,7 +8,7 @@ LevelOSD {
+     osdKind: "mic"
+ 
+     readonly property var audio: AudioService.source?.audio ?? null
+-    readonly property bool muted: audio?.muted ?? false
++    readonly property bool muted: AudioService.micIsSilent(audio)
+ 
+     iconName: muted ? "mic_off" : "mic"
+     insetIconName: "mic"
+@@ -24,10 +24,10 @@ LevelOSD {
+ 
+     sheetSource: Qt.resolvedUrl("MicVolumeOsdSheet.qml")
+ 
+-    onIconClicked: AudioService.toggleMicMute()
++    onIconClicked: AudioService.toggleMicButton(audio)
+     onLevelRequested: level => {
+         SessionData.suppressOSDTemporarily();
+-        audio.volume = level / 100;
++        AudioService.adjustMicLevel(audio, level);
+     }
+ 
+     Connections {
+diff --git clean/Modules/OSD/VolumeOSD.qml work/Modules/OSD/VolumeOSD.qml
+index 7db9f14..375a37b 100644
 --- a/Modules/OSD/VolumeOSD.qml
 +++ b/Modules/OSD/VolumeOSD.qml
-@@ -15,11 +15,11 @@
+@@ -14,18 +14,18 @@ LevelOSD {
      endIconName: AudioService.sinkIcon(AudioService.sink)
      endIconLabel: I18n.tr("Audio Output")
      iconInteractive: true
@@ -435,17 +1766,45 @@
 -    displayText: audio?.muted ? I18n.tr("Muted") : ""
 +    displayText: AudioService.sinkSilent ? I18n.tr("Muted") : ""
  
-     sheet: OsdDetailSheet {
-         AudioOutputDetail {
-@@ -30,7 +30,7 @@
+     sheetSource: Qt.resolvedUrl("VolumeOsdSheet.qml")
+ 
      onIconClicked: AudioService.toggleMute()
      onLevelRequested: level => {
          SessionData.suppressOSDTemporarily();
--        audio.volume = level / 100;
+-        AudioService.setNodeVolume(AudioService.sink, level / 100);
 +        AudioService.setVolume(level, true);
      }
  
      Connections {
+diff --git clean/Modules/Plugins/WidgetEditorOverlay.qml work/Modules/Plugins/WidgetEditorOverlay.qml
+index 0a85fb6..1247d15 100644
+--- a/Modules/Plugins/WidgetEditorOverlay.qml
++++ b/Modules/Plugins/WidgetEditorOverlay.qml
+@@ -151,7 +151,7 @@ FocusScope {
+         width: surfaceRow.implicitWidth + Theme.spacingL * 2
+         height: Theme.buttonHeightM
+         radius: Theme.fullRadius(width, height)
+-        color: Theme.readableSurface
++        color: Theme.popupTransparency < 0.95 ? Theme.ccPillInactiveBg : Theme.readableSurface
+         border.width: Theme.layerOutlineWidth
+         border.color: Theme.outlineMedium
+ 
+diff --git clean/Modules/ProcessList/DisksView.qml work/Modules/ProcessList/DisksView.qml
+index 0502bc4..6ffdc47 100644
+--- a/Modules/ProcessList/DisksView.qml
++++ b/Modules/ProcessList/DisksView.qml
+@@ -155,6 +155,8 @@ Item {
+                 Layout.alignment: Qt.AlignHCenter
+                 Layout.topMargin: Theme.spacingXL
+                 visible: !root.hasDrives && root.mounts.length === 0
++                ReadablePanel { z: -1; inset: -Theme.spacingS }
++
+                 text: I18n.tr("No mount points found", "empty state in disk mounts list")
+                 font.pixelSize: Theme.fontSizeMedium
+                 color: Theme.surfaceVariantText
+diff --git work/Modules/Settings/CustomThemeEditor.qml work/Modules/Settings/CustomThemeEditor.qml
+new file mode 100644
+index 0000000..b0087bf
 --- /dev/null
 +++ b/Modules/Settings/CustomThemeEditor.qml
 @@ -0,0 +1,207 @@
@@ -656,6 +2015,9 @@
 +        }
 +    }
 +}
+diff --git work/Modules/Settings/DialogTextColor.qml work/Modules/Settings/DialogTextColor.qml
+new file mode 100644
+index 0000000..71c5dd8
 --- /dev/null
 +++ b/Modules/Settings/DialogTextColor.qml
 @@ -0,0 +1,24 @@
@@ -683,9 +2045,11 @@
 +        environment: ({ LANGUAGE: SessionData.locale || Qt.locale().name })
 +    }
 +}
+diff --git clean/Modules/Settings/DisplayWidgetsTab.qml work/Modules/Settings/DisplayWidgetsTab.qml
+index 8b366f5..613690a 100644
 --- a/Modules/Settings/DisplayWidgetsTab.qml
 +++ b/Modules/Settings/DisplayWidgetsTab.qml
-@@ -15,13 +15,15 @@
+@@ -15,13 +15,15 @@ Item {
          return bars.map(bar => {
              return {
                  "id": "bar:" + bar.id,
@@ -703,20 +2067,23 @@
  
      function getVariantComponentsList() {
          return [...getBarComponentsFromSettings(),
-@@ -46,13 +48,6 @@
-                 "name": I18n.tr("Notepad")
-             }
+@@ -48,13 +50,6 @@ Item {
          ];
--    }
--
+     }
+ 
 -    Connections {
 -        target: SettingsData
 -        function onBarConfigsChanged() {
 -            variantComponents = getVariantComponentsList();
 -        }
-     }
- 
+-    }
+-
      function getScreenPreferences(componentId) {
+         if (componentId.startsWith("bar:")) {
+             const barId = componentId.substring(4);
+diff --git work/Modules/Settings/FanModeTab.qml work/Modules/Settings/FanModeTab.qml
+new file mode 100644
+index 0000000..b39cfb5
 --- /dev/null
 +++ b/Modules/Settings/FanModeTab.qml
 @@ -0,0 +1,14 @@
@@ -734,6 +2101,9 @@
 +        }
 +    }
 +}
+diff --git work/Modules/Settings/FanProfileRow.qml work/Modules/Settings/FanProfileRow.qml
+new file mode 100644
+index 0000000..595bdeb
 --- /dev/null
 +++ b/Modules/Settings/FanProfileRow.qml
 @@ -0,0 +1,34 @@
@@ -771,9 +2141,11 @@
 +            ToastService.showError(I18n.tr("Fan mode"), I18n.tr("Could not apply the selected profile."))
 +    }
 +}
+diff --git clean/Modules/Settings/KeybindRow.qml work/Modules/Settings/KeybindRow.qml
+index 746514c..d2ce428 100644
 --- a/Modules/Settings/KeybindRow.qml
 +++ b/Modules/Settings/KeybindRow.qml
-@@ -29,7 +29,7 @@
+@@ -30,7 +30,7 @@ SettingsRow {
      signal editRequested(int keyIndex)
      signal removeRequested(string key)
  
@@ -782,17 +2154,22 @@
      singleLineTitle: true
      subtitle: [bindData.category || "", releaseText, statusText].filter(part => part !== "").join(" · ")
      subtitleColor: hasConfigConflict ? Theme.primary : Theme.surfaceVariantText
+diff --git clean/Modules/Settings/KeybindsTab.qml work/Modules/Settings/KeybindsTab.qml
+index 14483f9..c91273e 100644
 --- a/Modules/Settings/KeybindsTab.qml
 +++ b/Modules/Settings/KeybindsTab.qml
-@@ -211,7 +211,7 @@
-         const combo = KeyUtils.normalizeKeyCombo(query, KeybindsService.modKey, KeybindsService.modSymbol);
-         if (group.keys.some(entry => KeyUtils.normalizeKeyCombo(entry.key, KeybindsService.modKey, KeybindsService.modSymbol).includes(combo)))
+@@ -208,7 +208,7 @@ Item {
+         const combo = _normalizedCombo(query);
+         if (group.keys.some(entry => _normalizedCombo(entry.key).includes(combo)))
              return true;
 -        return group.desc.toLowerCase().includes(query) || group.action.toLowerCase().includes(query);
 +        return KeybindsService.descriptionLabel(group.desc).toLowerCase().includes(query) || group.action.toLowerCase().includes(query);
      }
  
      function _matchesCategory(group) {
+diff --git work/Modules/Settings/ShellTextColors.qml work/Modules/Settings/ShellTextColors.qml
+new file mode 100644
+index 0000000..a6bb48c
 --- /dev/null
 +++ b/Modules/Settings/ShellTextColors.qml
 @@ -0,0 +1,59 @@
@@ -855,304 +2232,25 @@
 +        }
 +    }
 +}
+diff --git clean/Modules/Settings/ThemeColorsTab.qml work/Modules/Settings/ThemeColorsTab.qml
+index 3950b16..e87fe67 100644
 --- a/Modules/Settings/ThemeColorsTab.qml
 +++ b/Modules/Settings/ThemeColorsTab.qml
-@@ -18,7 +18,7 @@
-     property var cachedSourceModes: Theme.availableSourceModes.map(option => option.label)
-     readonly property string matugenPreviewKey: MatugenPreviewService.key
-     readonly property bool matugenAvailable: Theme.matugenAvailable
--    readonly property bool dynamicTheme: Theme.currentTheme === Theme.dynamic && Theme.currentThemeCategory !== "registry"
-+    readonly property bool dynamicTheme: !customPage && Theme.currentTheme === Theme.dynamic && Theme.currentThemeCategory !== "registry"
-     readonly property var currentPalette: ThemePalette.pick({
-         "primary": Theme.primary,
-         "secondary": Theme.secondary,
-@@ -32,6 +32,9 @@
-     onMatugenAvailableChanged: MatugenPreviewService.refresh()
-     readonly property var log: Log.scoped("ThemeColorsTab")
-     property var installedRegistryThemes: []
-+    property bool customSetupOpen: false
-+    property string pendingCustomFile: ""
-+    readonly property bool customPage: customSetupOpen || (Theme.currentThemeCategory === "custom" && Theme.currentThemeName === Theme.custom)
-     readonly property var activeRegistryTheme: {
-         const file = SettingsData.customThemeFile;
-         if (Theme.currentThemeCategory !== "registry" || Theme.currentTheme !== Theme.custom || !file)
-@@ -42,12 +45,65 @@
-     function registryThemeDir(theme) {
-         return Quickshell.env("HOME") + "/.config/dms/themes/" + (theme.sourceDir || theme.id);
-     }
-+
-+    function rememberGenericTheme() {
-+        const name = Theme.currentThemeName;
-+        if (Theme.currentThemeCategory === "generic" && Theme.availableThemeNames.includes(name) &&
-+                SettingsData.getPluginSetting("localCustomThemeEditor", "genericPreset", "") !== name)
-+            SettingsData.setPluginSetting("localCustomThemeEditor", "genericPreset", name);
-+    }
-+
-+    function selectGeneric() {
-+        closeCustomSetup();
-+        const saved = SettingsData.getPluginSetting("localCustomThemeEditor", "genericPreset", "blue");
-+        const name = Theme.availableThemeNames.includes(saved) ? saved : "blue";
-+        Theme.switchThemeCategory("generic", name);
-+    }
-+
-+    function closeCustomSetup() {
-+        customSetupOpen = false;
-+        pendingCustomFile = "";
-+    }
-+
-+    function selectCustom() {
-+        customSetupOpen = true;
-+        const previousFile = Theme.currentThemeCategory === "registry" ? "" : SettingsData.customThemeFile;
-+        const path = SettingsData.getPluginSetting("localCustomThemeEditor", "customThemeFile", "") || previousFile;
-+        if (path)
-+            validateCustomFile(path);
-+    }
-+
-+    function validateCustomFile(path) {
-+        pendingCustomFile = Paths.expandTilde(Paths.strip(path));
-+        if (Paths.strip(customThemeCandidate.path) === pendingCustomFile)
-+            customThemeCandidate.reload();
-+        else
-+            customThemeCandidate.path = pendingCustomFile;
-+    }
-+
-     Component.onCompleted: {
-+        rememberGenericTheme();
-+        if (Theme.currentThemeCategory !== "registry" && SettingsData.customThemeFile &&
-+                !SettingsData.getPluginSetting("localCustomThemeEditor", "customThemeFile", ""))
-+            SettingsData.setPluginSetting("localCustomThemeEditor", "customThemeFile", SettingsData.customThemeFile);
-         if (DMSService.dmsAvailable)
-             DMSService.listInstalledThemes();
-         if (PopoutService.pendingThemeInstall)
-             Qt.callLater(() => showThemeBrowser());
-         MatugenPreviewService.refresh();
-+    }
-+
-+    Connections {
-+        target: Theme
-+        function onCurrentThemeNameChanged() {
-+            themeColorsTab.rememberGenericTheme();
-+            if (Theme.currentThemeName === Theme.custom && Theme.currentThemeCategory === "custom")
-+                themeColorsTab.closeCustomSetup();
-+        }
-+        function onCurrentThemeCategoryChanged() {
-+            if (Theme.currentThemeName === Theme.custom && Theme.currentThemeCategory === "custom")
-+                themeColorsTab.closeCustomSetup();
-+        }
-     }
+@@ -197,6 +197,11 @@ Item {
+         id: mainColumn
  
-     Connections {
-@@ -100,7 +156,9 @@
-                             if (Theme.currentThemeCategory === "registry")
-                                 return I18n.tr("Color theme from DMS registry", "registry theme description");
-                             if (Theme.currentTheme === Theme.custom)
--                                return I18n.tr("Custom theme loaded from JSON file", "custom theme description");
-+                                return Theme.customThemeRawData && SettingsData.customThemeFile
-+                                    ? I18n.tr("Custom theme loaded from JSON file", "custom theme description")
-+                                    : "Could not apply the custom palette.";
-                             return I18n.tr("Material Design inspired color themes", "generic theme description");
-                         }
-                         font.pixelSize: Theme.fontSizeSmall
-@@ -135,12 +193,12 @@
-                             property bool isRegistryTheme: Theme.currentThemeCategory === "registry"
-                             property int pendingIndex: -1
-                             property int computedIndex: {
-+                                if (themeColorsTab.customPage)
-+                                    return 2;
-                                 if (isRegistryTheme)
-                                     return 3;
-                                 if (Theme.currentTheme === Theme.dynamic)
-                                     return 1;
--                                if (Theme.currentThemeName === "custom")
--                                    return 2;
-                                 return 0;
-                             }
- 
-@@ -159,9 +217,10 @@
-                                 pendingIndex = -1;
-                                 switch (idx) {
-                                 case 0:
--                                    Theme.switchThemeCategory("generic", "blue");
-+                                    themeColorsTab.selectGeneric();
-                                     break;
-                                 case 1:
-+                                    themeColorsTab.closeCustomSetup();
-                                     if (ToastService.wallpaperErrorStatus === "matugen_missing" || ToastService.wallpaperErrorStatus === "error") {
-                                         if (ToastService.wallpaperErrorStatus === "matugen_missing")
-                                             ToastService.showError(I18n.tr("%1 not found", "missing program, %1 is a program name").arg("matugen"), I18n.tr("Install the %1 package for dynamic theming", "matugen installation hint, %1 is the package name").arg("matugen"));
-@@ -172,9 +231,10 @@
-                                     Theme.switchThemeCategory("dynamic", Theme.dynamic);
-                                     break;
-                                 case 2:
--                                    Theme.switchThemeCategory("custom", "custom");
-+                                    themeColorsTab.selectCustom();
-                                     break;
-                                 case 3:
-+                                    themeColorsTab.closeCustomSetup();
-                                     Theme.switchThemeCategory("registry", "");
-                                     break;
-                                 }
-@@ -183,7 +243,7 @@
-                     }
- 
-                     SettingsSwatchGrid {
--                        readonly property bool genericTheme: Theme.currentThemeCategory === "generic" && Theme.currentTheme !== Theme.dynamic && Theme.currentThemeName !== "custom"
-+                        readonly property bool genericTheme: !themeColorsTab.customPage && Theme.currentThemeCategory === "generic" && Theme.currentTheme !== Theme.dynamic && Theme.currentThemeName !== "custom"
- 
-                         width: parent.width
-                         visible: genericTheme
-@@ -451,7 +511,7 @@
-             }
- 
-             SettingsRow {
--                visible: Theme.currentThemeName === "custom" && Theme.currentThemeCategory !== "registry"
-+                visible: themeColorsTab.customPage
-                 body: Column {
-                     width: parent.width
-                     spacing: Theme.spacingM
-@@ -475,7 +535,7 @@
-                             width: Theme.minimumTouchTargetSize
-                             height: Theme.minimumTouchTargetSize
-                             anchors.verticalCenter: parent.verticalCenter
--                            visible: !!SettingsData.customThemeFile
-+                            visible: Theme.currentThemeCategory === "custom" && !!SettingsData.customThemeFile
-                             primaryColor: themeColorsTab.currentPalette.primary
-                             secondaryColor: themeColorsTab.currentPalette.secondary
-                             tertiaryColor: themeColorsTab.currentPalette.tertiary
-@@ -487,7 +547,7 @@
-                             anchors.verticalCenter: parent.verticalCenter
- 
-                             StyledText {
--                                text: SettingsData.customThemeFile ? SettingsData.customThemeFile.split('/').pop() : I18n.tr("No custom theme file", "no custom theme file status")
-+                                text: customSwatch.visible ? SettingsData.customThemeFile.split('/').pop() : "No custom palette applied"
-                                 font.pixelSize: Theme.fontSizeLarge
-                                 color: Theme.surfaceText
-                                 elide: Text.ElideMiddle
-@@ -496,7 +556,7 @@
-                             }
- 
-                             StyledText {
--                                text: SettingsData.customThemeFile || I18n.tr("Click to select a custom theme JSON file", "custom theme file hint")
-+                                text: customSwatch.visible ? SettingsData.customThemeFile : "Select a JSON file or edit the colors below."
-                                 font.pixelSize: Theme.fontSizeSmall
-                                 color: Theme.surfaceVariantText
-                                 elide: Text.ElideMiddle
-@@ -509,7 +569,7 @@
-             }
- 
-             SettingsRow {
--                visible: Theme.currentThemeCategory === "registry"
-+                visible: !themeColorsTab.customPage && Theme.currentThemeCategory === "registry"
-                 body: Column {
-                     width: parent.width
-                     spacing: Theme.spacingM
-@@ -580,7 +640,7 @@
-             }
- 
-             SettingsRow {
--                visible: variantSelector.hasVariants
-+                visible: variantSelector.hasVariants && (!themeColorsTab.customSetupOpen || Theme.currentThemeCategory === "custom")
-                 body: Column {
-                     id: variantSelector
-                     width: parent.width
-@@ -780,6 +840,10 @@
-             }
-         }
- 
-+        CustomThemeEditor {
-+            visible: themeColorsTab.customPage
-+        }
-+
-         SettingsCard {
-             tab: "theme"
-             tags: ["matugen", "startup", "theming"]
-@@ -800,16 +864,44 @@
-         }
-     }
- 
-+    FileView {
-+        id: customThemeCandidate
-+        printErrors: false
-+
-+        onLoaded: {
-+            const path = Paths.strip(customThemeCandidate.path);
-+            if (path !== themeColorsTab.pendingCustomFile || !path)
-+                return;
-+            themeColorsTab.pendingCustomFile = "";
-+            try {
-+                const data = JSON.parse(customThemeCandidate.text());
-+                const palette = Theme.resolveCustomTheme(data, Theme.isLightMode ? "light" : "dark");
-+                if (!data || typeof data !== "object" || !palette.primary || !palette.surface || !palette.surfaceText)
-+                    throw new Error("missing accent, background, or text color");
-+                SettingsData.setPluginSetting("localCustomThemeEditor", "customThemeFile", path);
-+                SettingsData.set("customThemeFile", path);
-+                Theme.switchThemeCategory("custom", Theme.custom);
-+            } catch (error) {
-+                ToastService.showError("Could not open the custom palette: " + error.message);
+         SettingsDeferred {
++            CustomThemeEditor {
++                visible: Theme.currentThemeName === "custom" && Theme.currentThemeCategory !== "registry"
++                width: parent.width
 +            }
-+        }
 +
-+        onLoadFailed: {
-+            const path = Paths.strip(customThemeCandidate.path);
-+            if (path !== themeColorsTab.pendingCustomFile || !path)
-+                return;
-+            themeColorsTab.pendingCustomFile = "";
-+            ToastService.showError("Could not read the custom palette file.");
-+        }
-+    }
-+
-     FileBrowserModal {
-         id: fileBrowserModal
-         browserTitle: I18n.tr("Select Custom Theme", "custom theme file browser title")
-         bucket: "theme"
-         filters: ["*.json"]
-         showHiddenFiles: true
--        onAccepted: paths => {
--            SettingsData.set("customThemeFile", paths[0]);
--            Theme.switchTheme("custom");
--        }
-+        onAccepted: paths => themeColorsTab.validateCustomFile(paths[0])
-     }
- 
-     LazyLoader {
---- a/Modules/Settings/TypographyMotionTab.qml
-+++ b/Modules/Settings/TypographyMotionTab.qml
-@@ -115,6 +115,20 @@
-                 currentFont: SettingsData.displayFontFamily
-                 onFontSelected: family => SettingsData.set("displayFontFamily", family || Theme.defaultDisplayFontFamily)
-             }
-+        }
-+
-+        SettingsCard {
-+            tab: "typography"
-+            title: I18n.tr("Interface text colors")
-+            iconName: "palette"
-+            ShellTextColors {}
-+        }
-+
-+        SettingsCard {
-+            tab: "typography"
-+            title: I18n.tr("File dialog text color")
-+            iconName: "palette"
-+            DialogTextColor {}
-         }
- 
-         SettingsCard {
---- a/Modules/Settings/WidgetsTab.qml
-+++ b/Modules/Settings/WidgetsTab.qml
-@@ -596,7 +596,11 @@
-                     id: barSelectorGroup
-                     arrowKeysSelect: false
-                     width: parent.width
--                    model: SettingsData.barConfigs.map(cfg => cfg.name || ("Bar " + (SettingsData.barConfigs.indexOf(cfg) + 1)))
-+                    model: SettingsData.barConfigs.map((config, index) => {
-+                        if (SettingsData.isDotBarConfig(config))
-+                            return I18n.tr("Dot", "bar layout: free-floating dot that opens island activities");
-+                        return config.name || ("Bar " + (index + 1));
-+                    })
-                     currentIndex: {
-                         const idx = SettingsData.barConfigs.findIndex(cfg => cfg.id === selectedBarId);
-                         return idx >= 0 ? idx : 0;
+             SettingsCard {
+                 tab: "theme"
+                 tags: ["color", "theme", "appearance", "wallpaper", "preset", "custom", "browse", "extract", "export", "json"]
+diff --git work/Modules/Settings/color.py work/Modules/Settings/color.py
+new file mode 100644
+index 0000000..8531c0a
 --- /dev/null
 +++ b/Modules/Settings/color.py
 @@ -0,0 +1,43 @@
@@ -1199,9 +2297,26 @@
 +
 +if __name__ == "__main__":
 +    apply(choose() if sys.argv[1] == "choose" else None)
+diff --git clean/Modules/Toast.qml work/Modules/Toast.qml
+index a4d9369..e7f5fbe 100644
+--- a/Modules/Toast.qml
++++ b/Modules/Toast.qml
+@@ -101,6 +101,10 @@ DIdleSurface {
+         border.width: BlurService.standaloneBorderWidth
+         opacity: presented ? 1 : 0
+ 
++        ReadablePanel {
++            showPanel: ToastService.currentLevel !== ToastService.levelError && ToastService.currentLevel !== ToastService.levelWarn
++        }
++
+         Column {
+             id: toastContent
+ 
+diff --git clean/Modules/WorkspaceOverlays/OverviewWidget.qml work/Modules/WorkspaceOverlays/OverviewWidget.qml
+index b5f350f..086a82a 100644
 --- a/Modules/WorkspaceOverlays/OverviewWidget.qml
 +++ b/Modules/WorkspaceOverlays/OverviewWidget.qml
-@@ -73,37 +73,10 @@
+@@ -75,37 +75,10 @@ Item {
      }
  
      readonly property var displayedWorkspaceIds: {
@@ -1243,7 +2358,7 @@
      }
  
      readonly property int minWorkspaceId: displayedWorkspaceIds.length > 0 ? displayedWorkspaceIds[0] : 1
-@@ -222,10 +195,27 @@
+@@ -224,12 +197,29 @@ Item {
                  const logical = monitorLogicalSize(monitorIpcForWorkspace(id));
                  return {
                      "id": id,
@@ -1253,8 +2368,8 @@
 +                    "height": logical.height
                  };
              }));
-+        }
-+
+         }
+ 
 +        const previewWidth = row => row.reduce((width, cell) => width + cell.width, 0);
 +        const previewHeight = row => row.reduce((height, cell) => Math.max(height, cell.height), 0);
 +        // Leave room for the panel padding and the overlay's 100 px top offset.
@@ -1270,10 +2385,12 @@
 +                cell.width *= previewScale;
 +                cell.height *= previewScale;
 +            }
-         }
- 
++        }
++
          const rowWidth = row => row.reduce((acc, cell) => acc + cell.width, 0) + workspaceSpacing * (row.length - 1);
-@@ -275,14 +265,14 @@
+         const totalWidth = rows.reduce((acc, row) => Math.max(acc, rowWidth(row)), 0);
+ 
+@@ -277,14 +267,14 @@ Item {
  
      Rectangle {
          id: overviewBackground
@@ -1290,7 +2407,7 @@
  
          ElevationShadow {
              anchors.fill: parent
-@@ -290,7 +280,7 @@
+@@ -292,7 +282,7 @@ Item {
              level: Theme.elevationLevel2
              fallbackOffset: 4
              targetRadius: Theme.cornerRadius
@@ -1299,7 +2416,7 @@
              shadowOpacity: Theme.elevationLevel2 && Theme.elevationLevel2.alpha !== undefined ? Theme.elevationLevel2.alpha : 0.25
              shadowEnabled: Theme.elevationEnabled
          }
-@@ -316,11 +306,11 @@
+@@ -318,11 +308,11 @@ Item {
                      property bool isActive: workspaceObj?.active ?? false
                      property bool isOnThisMonitor: (workspaceObj && root.monitor) ? (workspaceObj.monitor?.name === root.monitor.name) : true
                      property bool hasWindows: (workspaceValue > 0) ? root.workspaceHasWindows(workspaceValue) : false
@@ -1313,7 +2430,7 @@
  
                      visible: workspaceValue !== -1
  
-@@ -331,14 +321,14 @@
+@@ -333,14 +323,14 @@ Item {
                      color: hoveredWhileDragging ? hoveredWorkspaceColor : defaultWorkspaceColor
                      radius: Theme.cornerRadius
                      border.width: root.workspaceBorderWidth
@@ -1331,53 +2448,42 @@
                          horizontalAlignment: Text.AlignHCenter
                          verticalAlignment: Text.AlignVCenter
                      }
+diff --git clean/Services/AudioService.qml work/Services/AudioService.qml
+index 4407c1e..1121843 100644
 --- a/Services/AudioService.qml
 +++ b/Services/AudioService.qml
-@@ -150,7 +150,7 @@
-         return SessionData.deviceMaxVolumes[name] ?? 100;
+@@ -210,6 +210,11 @@ Singleton {
      }
  
--    readonly property int sinkVolumePercent: Math.min(sinkMaxVolume, Math.round((sink?.audio?.volume ?? 0) * 100))
-+    readonly property int sinkVolumePercent: Math.min(sinkMaxVolume, outputPercent(sink?.audio?.volume ?? 0))
-     readonly property int sourceVolumePercent: Math.round((source?.audio?.volume ?? 0) * 100)
-     readonly property int wheelVolumeStep: SettingsData.audioWheelScrollAmount
- 
-@@ -178,9 +178,9 @@
-             if (!root.sink?.audio)
-                 return;
-             const maxVol = root.sinkMaxVolume;
--            const currentPercent = Math.round(root.sink.audio.volume * 100);
-+            const currentPercent = root.outputPercent(root.sink.audio.volume);
-             if (currentPercent > maxVol)
--                root.sink.audio.volume = maxVol / 100;
-+                root.sink.audio.volume = outputLevel(maxVol / 100);
-         }
-     }
- 
-@@ -1293,9 +1293,7 @@
- 
-     function isSilent(node) {
-         const audio = node?.audio;
--        if (!audio)
--            return false;
--        return audio.muted || audio.volume === 0;
-+        return !audio || audio.muted || !(outputPercent(audio.volume) > 0);
-     }
- 
-     function volumeIcon(volume, muted) {
-@@ -1310,10 +1308,8 @@
+     function getNodeVolume(node) {
++        const level = rawNodeVolume(node);
++        return node?.isSink && !node.isStream && level > 0 && level < 1 ? Math.pow(level, 1 / 0.6) : level;
++    }
++
++    function rawNodeVolume(node) {
          const audio = node?.audio;
          if (!audio)
-             return noDeviceIcon;
--        if (audio.muted)
-+        if (isSilent(node))
-             return "volume_off";
--        if (audio.volume === 0)
--            return "volume_mute";
-         return audio.volume <= 0.33 ? "volume_down" : "volume_up";
-     }
- 
-@@ -1697,16 +1693,34 @@
+             return 0;
+@@ -236,7 +241,8 @@ Singleton {
+         const audio = node?.audio;
+         if (!audio)
+             return;
+-        const clamped = Math.max(0, volumeRatio);
++        const clamped = Math.max(0, node.isSink && !node.isStream ? outputLevel(volumeRatio) : volumeRatio);
++        if (!forceChannelWrite && clamped === 0) audio.muted = true;
+         const balance = getDeviceBalance(node);
+         if ((balance === 0 && !forceChannelWrite) || !pipewireBackend) {
+             audio.volume = clamped;
+@@ -278,7 +284,7 @@ Singleton {
+         const volumes = node.audio.volumes;
+         if (!channels || !volumes || channels.length === 0 || volumes.length !== channels.length)
+             return;
+-        const baseVolume = getNodeVolume(node);
++        const baseVolume = rawNodeVolume(node);
+         const b = balance / 100;
+         const leftScale = b > 0 ? 1 - b : 1;
+         const rightScale = b < 0 ? 1 + b : 1;
+@@ -1844,16 +1850,35 @@ EOFCONFIG
          onTriggered: root.flushFreeBsdVolumeWrites()
      }
  
@@ -1410,26 +2516,13 @@
 -        const clampedVolume = Math.max(0, Math.min(maxVol, percentage));
 +        const clampedVolume = Math.max(0, Math.min(maxVol, Math.round(percentage)));
          root.sinkVolumeWrites = [];
--        root.sink.audio.volume = clampedVolume / 100;
-+        writeOutputLevel(root.sink.audio, clampedVolume, unmute);
+         root.setNodeVolume(root.sink, clampedVolume / 100);
++        if (unmute && clampedVolume > 0) root.sink.audio.muted = false;
          return `Volume set to ${clampedVolume}%`;
      }
  
-@@ -1727,7 +1741,7 @@
-         function onVolumeChanged() {
-             if (root.writingSinkVolume || root.sinkVolumeWrites.length === 0)
-                 return;
--            const idx = root.sinkVolumeWrites.indexOf(Math.round(root.sink.audio.volume * 100));
-+            const idx = root.sinkVolumeWrites.indexOf(root.outputPercent(root.sink.audio.volume));
-             root.sinkVolumeWrites = idx < 0 ? [] : root.sinkVolumeWrites.slice(idx + 1);
-         }
-     }
-@@ -1737,17 +1751,16 @@
-         const maxVol = root.sinkMaxVolume;
-         const stepValue = outputVolumeStep(step);
-         const pending = root.sinkVolumeWrites;
--        const currentVolume = pending.length > 0 ? pending[pending.length - 1] : Math.round(audio.volume * 100);
-+        const currentVolume = pending.length > 0 ? pending[pending.length - 1] : outputPercent(audio.volume);
+@@ -1908,14 +1933,14 @@ EOFCONFIG
+         const currentVolume = pending.length > 0 ? pending[pending.length - 1] : Math.round(root.getNodeVolume(root.sink) * 100);
          const newVolume = Math.max(0, Math.min(maxVol, currentVolume + direction * stepValue));
  
 -        if (audio.muted)
@@ -1442,12 +2535,12 @@
 +        }
  
          root.writingSinkVolume = true;
--        audio.volume = newVolume / 100;
-+        writeOutputLevel(audio, newVolume, true);
+         root.setNodeVolume(root.sink, newVolume / 100);
++        if (newVolume > 0 && audio.muted) audio.muted = false;
          root.writingSinkVolume = false;
          root.sinkVolumeWrites = pending.concat([newVolume]).slice(-8);
          return newVolume;
-@@ -1758,7 +1771,10 @@
+@@ -1926,7 +1951,10 @@ EOFCONFIG
              return "No audio sink available";
          }
  
@@ -1459,7 +2552,7 @@
          return root.sink.audio.muted ? "Audio muted" : "Audio unmuted";
      }
  
-@@ -1834,12 +1850,37 @@
+@@ -2002,12 +2030,37 @@ EOFCONFIG
          }
      }
  
@@ -1497,7 +2590,7 @@
          root.source.audio.volume = clampedVolume / 100;
          micVolumeChanged();
          return `Microphone volume set to ${clampedVolume}%`;
-@@ -1858,14 +1899,11 @@
+@@ -2026,14 +2079,11 @@ EOFCONFIG
          if (!root.source?.audio)
              return "No audio source available";
  
@@ -1513,7 +2606,7 @@
          micVolumeChanged();
          return `Microphone volume increased to ${newVolume}%`;
      }
-@@ -1874,14 +1912,11 @@
+@@ -2042,14 +2092,11 @@ EOFCONFIG
          if (!root.source?.audio)
              return "No audio source available";
  
@@ -1529,25 +2622,259 @@
          micVolumeChanged();
          return `Microphone volume decreased to ${newVolume}%`;
      }
-@@ -1961,7 +1996,7 @@
-             let result = "Audio Status:\n";
+diff --git clean/Services/BrightnessService.qml work/Services/BrightnessService.qml
+index 397631e..edbb869 100644
+--- a/Services/BrightnessService.qml
++++ b/Services/BrightnessService.qml
+@@ -155,7 +155,9 @@ Singleton {
+         }
  
-             if (root.sink?.audio) {
--                const volume = Math.round(root.sink.audio.volume * 100);
-+                const volume = root.outputPercent(root.sink.audio.volume);
-                 const muteStatus = root.sink.audio.muted ? " (muted)" : "";
-                 const maxVol = root.sinkMaxVolume;
-                 result += `Output: ${volume}%${muteStatus} (max: ${maxVol}%)\n`;
+         const newMaxCache = Object.assign({}, deviceMaxCache);
+-        devices = state.devices.map(d => {
++        // The ASUS camera indicator belongs to the privacy LED service.
++        const displayDevices = state.devices.filter(d => d.id !== "leds:asus::camera");
++        devices = displayDevices.map(d => {
+             const cachedMax = deviceMaxCache[d.id];
+             let displayMax = cachedMax || (d.class === "ddc" ? d.max : 100);
+             if (displayMax > 0 && !cachedMax) {
+@@ -177,7 +179,7 @@ Singleton {
+         const newBrightness = {};
+         const changedIds = [];
+ 
+-        for (const device of state.devices) {
++        for (const device of displayDevices) {
+             const isExponential = SessionData.getBrightnessExponential(device.id);
+             const userSetValue = deviceBrightnessUserSet[device.id];
+             const oldValue = deviceBrightness[device.id];
+@@ -227,7 +229,7 @@ Singleton {
+ 
+     function setBrightness(percentage, device, suppressOsd) {
+         const actualDevice = device === "" ? getDefaultDevice() : (device || currentDevice || getDefaultDevice());
+-        if (!actualDevice) {
++        if (!actualDevice || actualDevice === "leds:asus::camera") {
+             log.warn("No device selected for brightness change");
+             return;
+         }
+@@ -318,7 +320,7 @@ Singleton {
+     }
+ 
+     function setCurrentDevice(deviceName, saveToSession = false) {
+-        if (currentDevice === deviceName) {
++        if (deviceName === "leds:asus::camera" || currentDevice === deviceName) {
+             return;
+         }
+ 
+diff --git clean/Services/CompositorService.qml work/Services/CompositorService.qml
+index 0175a01..462e592 100644
+--- a/Services/CompositorService.qml
++++ b/Services/CompositorService.qml
+@@ -286,6 +286,15 @@ Singleton {
+         closeOverviewOnWindowFocus();
+         if (isNiri && _niriShowParked(toplevel))
+             return;
++        // Restore only windows parked by the local minimize plugin.
++        if (isHyprland && HyprlandService.luaConfigActive && specialWorkspaceName(toplevel).startsWith("wm-min-")) {
++            const address = hyprlandAddressFor(toplevel);
++            if (address) {
++                HyprlandService.focusWindow(address);
++                return;
++            }
++        }
++        closeNiriOverviewOnWindowFocus();
+         if (canMinimize(toplevel) && toplevel.minimized)
+             toplevel.minimized = false;
+         toplevel.activate();
+diff --git clean/Services/DgopService.qml work/Services/DgopService.qml
+index 970d8be..dbbbf54 100644
+--- a/Services/DgopService.qml
++++ b/Services/DgopService.qml
+@@ -20,8 +20,13 @@ Singleton {
+ 
+     property int refCount: 0
+     readonly property bool powerSaver: pollingActive && PowerProfileWatcher.currentProfile === PowerProfile.PowerSaver
+-    property int updateInterval: powerSaver ? 6000 : 3000
+     property int primeGeneration: -1
++    property bool monitorVisible: false
++    readonly property int updateInterval: {
++        if (monitorVisible || hasModule("processes") || PowerProfileWatcher.currentProfile === PowerProfile.Performance)
++            return 1000;
++        return powerSaver ? 3000 : 2000;
++    }
+     property bool isUpdating: false
+     property bool pendingUpdate: false
+     property int subscriptionGeneration: 0
+@@ -51,7 +56,10 @@ Singleton {
+ 
+     property real cpuUsage: 0
+     property real cpuFrequency: 0
+-    property real cpuTemperature: 0
++    readonly property real cpuTemperature: packageTemperature > 0 ? packageTemperature : backendCpuTemperature
++    property real backendCpuTemperature: 0
++    property real packageTemperature: 0
++    property string packageTemperaturePath: ""
+     property int cpuCores: 1
+     property string cpuModel: ""
+     property var perCoreCpuUsage: []
+@@ -684,7 +692,7 @@ Singleton {
+ 
+             cpuUsage = Math.round((cpu.usage || 0) * 10) / 10;
+             cpuFrequency = Math.round(cpu.frequency || 0);
+-            cpuTemperature = Math.round(cpu.temperature || 0);
++            backendCpuTemperature = Math.round(cpu.temperature || 0);
+             cpuCores = cpu.count || 1;
+             cpuModel = cpu.model || "";
+             perCoreCpuUsage = cpu.coreUsage || [];
+@@ -701,7 +709,7 @@ Singleton {
+                 cpuCursor = cpu.cursor;
+             }
+ 
+-            if (cpuSampleCount === 1) {
++            if (cpuSampleCount === 1 && updateInterval > 1000) {
+                 primeTimer.restart();
+             }
+         }
+@@ -711,13 +719,14 @@ Singleton {
+             const totalKB = mem.total || 0;
+             const availableKB = mem.available || 0;
+             const freeKB = mem.free || 0;
+-            const usedKB = mem.used !== undefined ? mem.used : (totalKB - availableKB);
++            // Match free(1) when MemAvailable is supplied by the backend.
++            const usedKB = Number.isFinite(mem.available) ? totalKB - availableKB : (mem.used ?? 0);
+ 
+             totalMemoryMB = Math.round(totalKB / 1024);
+             availableMemoryMB = Math.round(availableKB / 1024);
+             freeMemoryMB = Math.round(freeKB / 1024);
+             usedMemoryMB = Math.round(usedKB / 1024);
+-            const rawMemUsage = mem.usedPercent !== undefined ? mem.usedPercent : (totalKB > 0 ? ((totalKB - availableKB) / totalKB) * 100 : 0);
++            const rawMemUsage = totalKB > 0 ? usedKB / totalKB * 100 : 0;
+             memoryUsage = Math.round(rawMemUsage * 10) / 10;
+ 
+             totalMemoryKB = totalKB;
+@@ -725,7 +734,7 @@ Singleton {
+             totalSwapKB = mem.swaptotal || 0;
+             usedSwapKB = (mem.swaptotal || 0) - (mem.swapfree || 0);
+ 
+-            memoryInfo = mem;
++            memoryInfo = Object.assign({}, mem, { used: usedKB, usedPercent: rawMemUsage });
+             samples.push([SysmonHistory.key("memory", "used"), memoryUsage]);
+             if (totalSwapKB > 0)
+                 samples.push([SysmonHistory.key("memory", "swap"), usedSwapKB / totalSwapKB * 100]);
+@@ -1076,6 +1085,38 @@ Singleton {
+         processes = sorted.slice(0, processLimit);
+     }
+ 
++    // Read Intel's package sensor directly while a CPU widget is active.
++    Component.onCompleted: packageSensorLookup.running = true
++
++    Process {
++        id: packageSensorLookup
++        command: ["sh", "-c", "for sensor in /sys/devices/platform/coretemp.*/hwmon/hwmon*/temp1_input; do if [ -r \"$sensor\" ]; then printf '%s\\n' \"$sensor\"; break; fi; done"]
++        stdout: StdioCollector {
++            onStreamFinished: root.packageTemperaturePath = text.trim()
++        }
++    }
++
++    FileView {
++        id: packageTemperatureFile
++        path: root.pollingActive && root.hasModule("cpu") ? root.packageTemperaturePath : ""
++        onPathChanged: {
++            if (!path)
++                root.packageTemperature = 0;
++        }
++        onLoaded: {
++            const millidegrees = Number(text().trim());
++            root.packageTemperature = millidegrees > 0 && millidegrees <= 130000 ? Math.round(millidegrees / 1000) : 0;
++        }
++        onLoadFailed: root.packageTemperature = 0
++    }
++
++    Timer {
++        interval: root.powerSaver ? 2000 : 1000
++        running: packageTemperatureFile.path !== ""
++        repeat: true
++        onTriggered: packageTemperatureFile.reload()
++    }
++
+     Timer {
+         id: primeTimer
+         interval: Timing.second
+diff --git clean/Services/IdleService.qml work/Services/IdleService.qml
+index c48df57..b2a8bc9 100644
+--- a/Services/IdleService.qml
++++ b/Services/IdleService.qml
+@@ -30,7 +30,38 @@ Singleton {
+     onLockTimeoutChanged: _rearmIdleMonitors()
+     onSuspendTimeoutChanged: _rearmIdleMonitors()
+     onPostLockMonitorTimeoutChanged: _rearmIdleMonitors()
+-    onIsShellLockedChanged: _rearmIdleMonitors()
++    onIsShellLockedChanged: {
++        // A desktop fade can still finish after its idle monitor is disabled.
++        if (isShellLocked)
++            cancelFadeToDpms();
++        else
++            lockActivity.stop();
++        _rearmIdleMonitors();
++    }
++
++    function noteLockActivity() {
++        if (!isShellLocked)
++            return;
++        if (!lockActivity.running)
++            cancelFadeToDpms();
++        if (monitorsOff)
++            requestMonitorOn();
++        lockActivity.restart();
++    }
++
++    // Ignore stale idle signals until one complete screen timeout after input.
++    // If the compositor never sent a wake transition, still honor genuine idle.
++    Timer {
++        id: lockActivity
++        interval: Math.max(1, root.postLockMonitorTimeout || root.monitorTimeout) * 1000
++        onTriggered: {
++            if (!root.isShellLocked || root.monitorsOff)
++                return;
++            if ((postLockMonitorOffMonitor.enabled && postLockMonitorOffMonitor.isIdle)
++                    || (monitorOffMonitor.enabled && monitorOffMonitor.isIdle))
++                root.requestMonitorOff();
++        }
++    }
+ 
+     function _applyMonitorEnableds() {
+         // Gate on the shell's own inhibit state rather than relying on the
+@@ -235,12 +266,18 @@ Singleton {
+     Connections {
+         target: root
+         function onRequestMonitorOff() {
++            if (root.isShellLocked && lockActivity.running) {
++                root.cancelFadeToDpms();
++                return;
++            }
+             monitorsOff = true;
+             CompositorService.powerOffMonitors();
+         }
+ 
+         function onRequestMonitorOn() {
+             monitorPowerUnconfirmed = false;
++            if (root.isShellLocked && root.monitorsOff)
++                lockActivity.restart();
+             monitorsOff = false;
+             CompositorService.powerOnMonitors();
+         }
+diff --git clean/Services/KeybindsService.qml work/Services/KeybindsService.qml
+index ffd7fff..10e262c 100644
 --- a/Services/KeybindsService.qml
 +++ b/Services/KeybindsService.qml
-@@ -693,6 +693,17 @@
-         bindRemoved(key);
+@@ -701,6 +701,19 @@ Singleton {
+         return currentProvider === "niri" && NiriService.supports(feature);
      }
  
 +    function descriptionLabel(description) {
 +        switch (description) {
++        case "Chụp và quay màn hình":
 +        case "Capture and record the screen":
 +            return I18n.tr("Screen capture and recording");
++        case "Hiện màn hình chính":
 +        case "Show the desktop":
 +            return I18n.tr("Show desktop");
 +        default:
@@ -1558,9 +2885,61 @@
      function getActionLabel(action) {
          return Actions.getActionLabel(action, currentProvider);
      }
+diff --git clean/Widgets/DContextMenu.qml work/Widgets/DContextMenu.qml
+index c85ba71..c2ae7f4 100644
+--- a/Widgets/DContextMenu.qml
++++ b/Widgets/DContextMenu.qml
+@@ -390,6 +390,11 @@ Item {
+                     yScale: menuContainer.openScale
+                 }
+ 
++                ReadablePanel {
++                    inset: root.menuPadding
++                    rounding: Math.max(0, parent.radius - inset / 2)
++                }
++
+                 property real openScale: root.openState ? 1 : Theme.effectScaleCollapsed
+ 
+                 Behavior on openScale {
+diff --git clean/Widgets/DKeyHints.qml work/Widgets/DKeyHints.qml
+index ad8e5c8..a0b3a7a 100644
+--- a/Widgets/DKeyHints.qml
++++ b/Widgets/DKeyHints.qml
+@@ -22,6 +22,12 @@ Item {
+     LayoutMirroring.enabled: I18n.isRtl
+     LayoutMirroring.childrenInherit: true
+ 
++    ReadablePanel {
++        anchors.fill: grid
++        inset: -Theme.spacingXS
++        showPanel: root.hints.length > 0
++    }
++
+     Grid {
+         id: grid
+ 
+diff --git clean/Widgets/DSlideout.qml work/Widgets/DSlideout.qml
+index b07072f..2d7b173 100644
+--- a/Widgets/DSlideout.qml
++++ b/Widgets/DSlideout.qml
+@@ -301,6 +301,12 @@ PanelWindow {
+                 x: root.slideFromLeft ? 0 : parent.width - width
+                 width: root.alignedWidth
+ 
++                ReadablePanel {
++                    anchors.fill: headerColumn
++                    inset: -Theme.spacingXS
++                    showPanel: headerColumn.visible
++                }
++
+                 Column {
+                     id: headerColumn
+                     anchors.top: parent.top
+diff --git clean/Widgets/MediaArtBackdrop.qml work/Widgets/MediaArtBackdrop.qml
+index a1d5e6d..8959417 100644
 --- a/Widgets/MediaArtBackdrop.qml
 +++ b/Widgets/MediaArtBackdrop.qml
-@@ -12,13 +12,17 @@
+@@ -12,13 +12,17 @@ Item {
      property real radius: Theme.cornerRadius
      property real artOpacity: 0.7
      property real surfaceTint: 0.3
@@ -1579,7 +2958,7 @@
  
      signal artReady
  
-@@ -139,7 +143,7 @@
+@@ -139,7 +143,7 @@ Item {
              width: root.blurExtent
              height: width
              fillMode: Image.PreserveAspectCrop
@@ -1588,7 +2967,7 @@
              asynchronous: true
              cache: true
              visible: false
-@@ -155,7 +159,7 @@
+@@ -155,7 +159,7 @@ Item {
              width: layerImg.width
              height: layerImg.height
              source: layerImg
@@ -1597,6 +2976,9 @@
              blurMax: 64
              blur: 0.8
              saturation: -0.2
+diff --git work/scripts/sync-qt-theme.py work/scripts/sync-qt-theme.py
+new file mode 100644
+index 0000000..f22b5c5
 --- /dev/null
 +++ b/scripts/sync-qt-theme.py
 @@ -0,0 +1,116 @@
@@ -1716,821 +3098,226 @@
 +
 +dolphin_scheme["Colors:Header][Inactive"] = dict(dolphin_scheme["Colors:Header"])
 +save_ini(data_home / "color-schemes/DMSDolphin.colors", dolphin_scheme)
---- a/Modules/DDash/Overview/CalendarOverviewCard.qml
-+++ b/Modules/DDash/Overview/CalendarOverviewCard.qml
-@@ -62,13 +62,14 @@
-     }
- 
-     function eventColorsFor(date) {
--        if (!CalendarService.calendarAvailable || !CalendarService.hasEventsForDate(date))
-+        if (!CalendarService.hasEventsForDate(date))
-             return [];
-         return CalendarService.getEventsForDate(date).map(event => event.color?.length ? event.color : Theme.primary);
-     }
- 
-     function updateSelectedDateEvents() {
--        const events = CalendarService.calendarAvailable ? CalendarService.getEventsForDate(selectedDate) : [];
-+        // The service merges local tasks even without a calendar backend.
-+        const events = CalendarService.getEventsForDate(selectedDate);
-         if (JSON.stringify(events) === JSON.stringify(selectedDateEvents))
-             return;
-         selectedDateEvents = events;
---- a/Services/DgopService.qml
-+++ b/Services/DgopService.qml
-@@ -19,7 +19,12 @@
- 
-     property int refCount: 0
-     readonly property bool powerSaver: pollingActive && PowerProfileWatcher.currentProfile === PowerProfile.PowerSaver
--    property int updateInterval: powerSaver ? 6000 : 3000
-+    property bool monitorVisible: false
-+    readonly property int updateInterval: {
-+        if (monitorVisible || hasModule("processes") || PowerProfileWatcher.currentProfile === PowerProfile.Performance)
-+            return 1000;
-+        return powerSaver ? 3000 : 2000;
-+    }
-     property bool isUpdating: false
-     property bool pendingUpdate: false
-     property int subscriptionGeneration: 0
-@@ -49,7 +54,10 @@
- 
-     property real cpuUsage: 0
-     property real cpuFrequency: 0
--    property real cpuTemperature: 0
-+    readonly property real cpuTemperature: packageTemperature > 0 ? packageTemperature : backendCpuTemperature
-+    property real backendCpuTemperature: 0
-+    property real packageTemperature: 0
-+    property string packageTemperaturePath: ""
-     property int cpuCores: 1
-     property string cpuModel: ""
-     property var perCoreCpuUsage: []
-@@ -710,7 +718,7 @@
- 
-             cpuUsage = Math.round((cpu.usage || 0) * 10) / 10;
-             cpuFrequency = Math.round(cpu.frequency || 0);
--            cpuTemperature = Math.round(cpu.temperature || 0);
-+            backendCpuTemperature = Math.round(cpu.temperature || 0);
-             cpuCores = cpu.count || 1;
-             cpuModel = cpu.model || "";
-             perCoreCpuUsage = cpu.coreUsage || [];
-@@ -728,7 +736,7 @@
-                 cpuCursor = cpu.cursor;
-             }
- 
--            if (cpuSampleCount === 1) {
-+            if (cpuSampleCount === 1 && updateInterval > 1000) {
-                 primeTimer.restart();
-             }
-         }
-@@ -738,13 +746,14 @@
-             const totalKB = mem.total || 0;
-             const availableKB = mem.available || 0;
-             const freeKB = mem.free || 0;
--            const usedKB = mem.used !== undefined ? mem.used : (totalKB - availableKB);
-+            // Match free(1) when MemAvailable is supplied by the backend.
-+            const usedKB = Number.isFinite(mem.available) ? totalKB - availableKB : (mem.used ?? 0);
- 
-             totalMemoryMB = Math.round(totalKB / 1024);
-             availableMemoryMB = Math.round(availableKB / 1024);
-             freeMemoryMB = Math.round(freeKB / 1024);
-             usedMemoryMB = Math.round(usedKB / 1024);
--            const rawMemUsage = mem.usedPercent !== undefined ? mem.usedPercent : (totalKB > 0 ? ((totalKB - availableKB) / totalKB) * 100 : 0);
-+            const rawMemUsage = totalKB > 0 ? usedKB / totalKB * 100 : 0;
-             memoryUsage = Math.round(rawMemUsage * 10) / 10;
- 
-             totalMemoryKB = totalKB;
-@@ -753,7 +762,7 @@
-             usedSwapKB = (mem.swaptotal || 0) - (mem.swapfree || 0);
- 
-             memoryHistory = Format.addToHistory(memoryHistory, memoryUsage, historySize);
--            memoryInfo = mem;
-+            memoryInfo = Object.assign({}, mem, { used: usedKB, usedPercent: rawMemUsage });
-             historyChanged = true;
-             pushDeviceHistory(history, "memory", [
-                 {
-@@ -1068,6 +1077,38 @@
-         processes = sorted.slice(0, processLimit);
-     }
- 
-+    // Read Intel's package sensor directly while a CPU widget is active.
-+    Component.onCompleted: packageSensorLookup.running = true
-+
-+    Process {
-+        id: packageSensorLookup
-+        command: ["sh", "-c", "for sensor in /sys/devices/platform/coretemp.*/hwmon/hwmon*/temp1_input; do if [ -r \"$sensor\" ]; then printf '%s\\n' \"$sensor\"; break; fi; done"]
-+        stdout: StdioCollector {
-+            onStreamFinished: root.packageTemperaturePath = text.trim()
-+        }
-+    }
-+
-+    FileView {
-+        id: packageTemperatureFile
-+        path: root.pollingActive && root.hasModule("cpu") ? root.packageTemperaturePath : ""
-+        onPathChanged: {
-+            if (!path)
-+                root.packageTemperature = 0;
-+        }
-+        onLoaded: {
-+            const millidegrees = Number(text().trim());
-+            root.packageTemperature = millidegrees > 0 && millidegrees <= 130000 ? Math.round(millidegrees / 1000) : 0;
-+        }
-+        onLoadFailed: root.packageTemperature = 0
-+    }
-+
-+    Timer {
-+        interval: root.powerSaver ? 2000 : 1000
-+        running: packageTemperatureFile.path !== ""
-+        repeat: true
-+        onTriggered: packageTemperatureFile.reload()
-+    }
-+
-     Timer {
-         id: primeTimer
-         interval: 1000
---- a/Services/BrightnessService.qml
-+++ b/Services/BrightnessService.qml
-@@ -159,3 +159,5 @@
-         const newMaxCache = Object.assign({}, deviceMaxCache);
--        devices = state.devices.map(d => {
-+        // The ASUS camera indicator belongs to the privacy LED service.
-+        const displayDevices = state.devices.filter(d => d.id !== "leds:asus::camera");
-+        devices = displayDevices.map(d => {
-             const cachedMax = deviceMaxCache[d.id];
-@@ -181,3 +183,3 @@
- 
--        for (const device of state.devices) {
-+        for (const device of displayDevices) {
-             const isExponential = SessionData.getBrightnessExponential(device.id);
-@@ -231,3 +233,3 @@
-         const actualDevice = device === "" ? getDefaultDevice() : (device || currentDevice || getDefaultDevice());
--        if (!actualDevice) {
-+        if (!actualDevice || actualDevice === "leds:asus::camera") {
-             log.warn("No device selected for brightness change");
-@@ -322,3 +324,3 @@
-     function setCurrentDevice(deviceName, saveToSession = false) {
--        if (currentDevice === deviceName) {
-+        if (deviceName === "leds:asus::camera" || currentDevice === deviceName) {
-             return;
---- a/Services/CompositorService.qml
-+++ b/Services/CompositorService.qml
-@@ -266,6 +266,14 @@
-     function activateToplevel(toplevel) {
-         if (!toplevel)
-             return;
-+        // Restore only windows parked by the local minimize plugin.
-+        if (isHyprland && HyprlandService.luaConfigActive && specialWorkspaceName(toplevel).startsWith("wm-min-")) {
-+            const address = hyprlandAddressFor(toplevel);
-+            if (address) {
-+                HyprlandService.focusWindow(address);
-+                return;
-+            }
-+        }
-         closeNiriOverviewOnWindowFocus();
-         if (canMinimize(toplevel) && toplevel.minimized)
-             toplevel.minimized = false;
---- a/Common/settings/SettingsSpec.js
-+++ b/Common/settings/SettingsSpec.js
-@@ -1681,7 +1681,7 @@
-                 visible: true,
-                 popupGapsAuto: true,
-                 popupGapsManual: 4,
--                maximizeDetection: true,
-+                maximizeDetection: false,
-                 useOverlayLayer: false,
-                 hideOnFullscreen: false,
-                 scrollEnabled: true,
---- a/Modals/ProcessListModal.qml
-+++ b/Modals/ProcessListModal.qml
-@@ -93,6 +93,12 @@
-     Ref {
-         service: DriveService
-         active: processListModal.visible
-+    }
-+
-+    Binding {
-+        target: DgopService
-+        property: "monitorVisible"
-+        value: processListModal.visible
-     }
- 
-     onClosed: hide()
---- a/Modules/DBar/Widgets/CpuMonitor.qml
-+++ b/Modules/DBar/Widgets/CpuMonitor.qml
-@@ -13,8 +13,8 @@
-     level: usage
-     warnLevel: 60
-     dangerLevel: 80
--    verticalText: usage ? usage.toFixed(0) : "--"
--    horizontalText: usage ? usage.toFixed(0) + "%" : "--%"
-+    verticalText: DgopService.cpuSampleCount > 0 ? usage.toFixed(0) : "--"
-+    horizontalText: DgopService.cpuSampleCount > 0 ? usage.toFixed(0) + "%" : "--%"
-     reserveText: "100%"
-     sortKey: "cpu"
-     onActivated: cpuClicked()
---- a/Modules/DBar/Widgets/RamMonitor.qml
-+++ b/Modules/DBar/Widgets/RamMonitor.qml
-@@ -19,10 +19,10 @@
-     level: usage
-     warnLevel: 75
-     dangerLevel: 90
--    verticalText: usage ? usedText : "--"
-+    verticalText: DgopService.totalMemoryKB > 0 ? usedText : "--"
-     verticalSecondaryText: swapShown ? swapUsage.toFixed(0) : ""
-     horizontalText: {
--        if (!usage)
-+        if (DgopService.totalMemoryKB <= 0)
-             return showInGb ? "-- GB" : "--%";
-         const base = showInGb ? usedText + " GB" : usedText + "%";
-         return swapShown ? base + " · " + swapUsage.toFixed(0) + "%" : base;
---- a/Modules/Lock/LockScreenBackground.qml
-+++ b/Modules/Lock/LockScreenBackground.qml
-@@ -12,6 +12,11 @@
-     id: root
-     property string screenName: ""
-     property bool asynchronous: false
-+    property bool wallpaperOnly: false
-+    property real effectStrength: wallpaperOnly ? 0 : 1
-+    Behavior on effectStrength {
-+        NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
-+    }
-     readonly property bool hasCustomWallpaper: SettingsData.lockScreenWallpaperPath !== ""
- 
-     function encodeFileUrl(path) {
-@@ -40,7 +45,7 @@
- 
-         sourceComponent: DBackdrop {
-             screenName: root.screenName
--            blur: Theme.lockScreenBlur
-+            blur: Theme.lockScreenBlur * root.effectStrength
-             blurMax: Theme.lockScreenBlurMax
-         }
-     }
-@@ -73,7 +78,7 @@
-         layer.effect: MultiEffect {
-             autoPaddingEnabled: false
-             blurEnabled: true
--            blur: Theme.lockScreenBlur
-+            blur: Theme.lockScreenBlur * root.effectStrength
-             blurMax: Theme.lockScreenBlurMax
-             blurMultiplier: 1
-         }
-@@ -148,6 +153,6 @@
-     Rectangle {
-         anchors.fill: parent
-         color: Theme.screenOffColor
--        opacity: Theme.lockScreenScrimAlpha
-+        opacity: Theme.lockScreenScrimAlpha * root.effectStrength
-     }
+diff --git clean/translations/poexports/vi.json work/translations/poexports/vi.json
+index 3eede1b..ab6240c 100644
+--- a/translations/poexports/vi.json
++++ b/translations/poexports/vi.json
+@@ -708,7 +708,7 @@
+     "Afternoon": "Buổi chiều"
+   },
+   "Airplane mode": {
+-    "Airplane mode": ""
++    "Airplane mode": "Chế độ máy bay"
+   },
+   "Album art backdrop": {
+     "Album art backdrop": "Phông nền nghệ thuật album"
+@@ -1728,7 +1728,7 @@
+     "Caps lock": "Caps Lock"
+   },
+   "Capture": {
+-    "Capture": ""
++    "Capture": "Chụp"
+   },
+   "Capture screen, window, or region": {
+     "Capture screen, window, or region": ""
+@@ -3927,7 +3927,7 @@
+     "Failed to switch port": "Không thể chuyển đổi cổng"
+   },
+   "Failed to toggle airplane mode": {
+-    "Failed to toggle airplane mode": ""
++    "Failed to toggle airplane mode": "Không thể bật hoặc tắt chế độ máy bay"
+   },
+   "Failed to toggle cellular": {
+     "Failed to toggle cellular": "Không thể chuyển đổi di động"
+@@ -12066,5 +12066,191 @@
+   },
+   "wifi network status, network has a saved profile": {
+     "Saved": "Đã lưu"
++  },
++  "Interface text colors": {
++    "Interface text colors": "Màu chữ giao diện"
++  },
++  "File dialog text color": {
++    "File dialog text color": "Màu chữ hộp thoại"
++  },
++  "Editing text colors for light mode.": {
++    "Editing text colors for light mode.": "Đang chỉnh màu chữ cho chế độ sáng."
++  },
++  "Editing text colors for dark mode.": {
++    "Editing text colors for dark mode.": "Đang chỉnh màu chữ cho chế độ tối."
++  },
++  "Secondary text and notification status": {
++    "Secondary text and notification status": "Chữ phụ và trạng thái thông báo"
++  },
++  "Main text in panels and lists": {
++    "Main text in panels and lists": "Chữ chính trên bảng và danh sách"
++  },
++  "Text on primary buttons": {
++    "Text on primary buttons": "Chữ trên nút dùng màu chính"
++  },
++  "Title bar text": {
++    "Title bar text": "Chữ trên thanh tiêu đề"
++  },
++  "Applies to GTK 3 save dialogs. Reopen the app to see the new color.": {
++    "Applies to GTK 3 save dialogs. Reopen the app to see the new color.": "Áp dụng cho hộp thoại lưu file GTK 3. Mở lại ứng dụng để thấy màu mới."
++  },
++  "Choose color…": {
++    "Choose color…": "Chọn màu…"
++  },
++  "Use theme color": {
++    "Use theme color": "Theo theme"
++  },
++  "Title bar text color": {
++    "Title bar text color": "Màu chữ thanh tiêu đề"
++  },
++  "Fan mode": {
++    "Fan mode": "Chế độ quạt"
++  },
++  "Choose a cooling and performance mode": {
++    "Choose a cooling and performance mode": "Chọn mức làm mát và hiệu năng"
++  },
++  "Quiet": {
++    "Quiet": "Yên tĩnh"
++  },
++  "Fan profile": {
++    "Fan profile": "Mức quạt"
++  },
++  "Adjust cooling and power consumption.": {
++    "Adjust cooling and power consumption.": "Đổi chế độ làm mát và mức tiêu thụ điện."
++  },
++  "The power profiles service is unavailable.": {
++    "The power profiles service is unavailable.": "Dịch vụ chế độ nguồn chưa sẵn sàng."
++  },
++  "Could not apply the selected profile.": {
++    "Could not apply the selected profile.": "Máy chưa áp dụng được chế độ đã chọn."
++  },
++  "Capture and record": {
++    "Capture and record": "Chụp và quay"
++  },
++  "Screen capture and recording": {
++    "Screen capture and recording": "Chụp và quay màn hình"
++  },
++  "Show desktop": {
++    "Show desktop": "Hiện màn hình chính"
++  },
++  "Start or save a recording": {
++    "Start or save a recording": "Bắt đầu hoặc lưu phiên quay"
++  },
++  "Could not open the Wayland display.": {
++    "Could not open the Wayland display.": "Không mở được màn hình Wayland."
++  },
++  "Drag to move": {
++    "Drag to move": "Kéo để di chuyển"
++  },
++  "Record screen": {
++    "Record screen": "Quay"
++  },
++  "Cancel": {
++    "Cancel": "Hủy"
++  },
++  "Save": {
++    "Save": "Lưu"
++  },
++  "Could not save the capture panel position": {
++    "Could not save the capture panel position": "Không lưu được vị trí thanh chụp và quay"
++  },
++  "Resume recording": {
++    "Resume recording": "Quay tiếp"
++  },
++  "Starting…": {
++    "Starting…": "Đang mở…"
++  },
++  "Recording": {
++    "Recording": "Đang quay"
++  },
++  "Saving…": {
++    "Saving…": "Đang lưu…"
++  },
++  "Could not open the screenshot selector": {
++    "Could not open the screenshot selector": "Không mở được vùng chụp"
++  },
++  "Hyprland has no focused display.": {
++    "Hyprland has no focused display.": "Hyprland chưa chọn màn hình."
++  },
++  "Could not start recording": {
++    "Could not start recording": "Không bắt đầu quay được"
++  },
++  "Could not control the recording": {
++    "Could not control the recording": "Không điều khiển được phiên quay"
++  },
++  "Recording saved": {
++    "Recording saved": "Đã lưu video"
++  },
++  "Could not save the recording": {
++    "Could not save the recording": "Không lưu được video"
++  },
++  "The recorder exited without creating a video.": {
++    "The recorder exited without creating a video.": "Bộ quay đã kết thúc mà không tạo video."
++  },
++  "Screen recording": {
++    "Screen recording": "Quay màn hình"
++  },
++  "Replay disabled": {
++    "Replay disabled": "Đã tắt replay"
++  },
++  "Replay enabled": {
++    "Replay enabled": "Đã bật replay"
++  },
++  "Press Super+Alt+S to save the last 60 seconds": {
++    "Press Super+Alt+S to save the last 60 seconds": "Super+Alt+S để lưu 60 giây vừa qua"
++  },
++  "Replay saved": {
++    "Replay saved": "Đã lưu replay"
++  },
++  "Replay is disabled": {
++    "Replay is disabled": "Replay chưa bật"
++  },
++  "Press Super+Alt+P to enable replay first": {
++    "Press Super+Alt+P to enable replay first": "Bấm Super+Alt+P để bật trước"
++  },
++  "Usage: record.sh toggle|replay|save": {
++    "Usage: record.sh toggle|replay|save": "Dùng: record.sh toggle|replay|save"
++  },
++  "Camera disabled": {
++    "Camera disabled": "Camera đã TẮT"
++  },
++  "Could not disable the camera": {
++    "Could not disable the camera": "Không tắt được camera"
++  },
++  "Check whether an app is using the camera.": {
++    "Check whether an app is using the camera.": "Có app nào đang dùng camera không?"
++  },
++  "Camera enabled": {
++    "Camera enabled": "Camera đã BẬT"
++  },
++  "Touchpad not found": {
++    "Touchpad not found": "Không tìm thấy touchpad"
++  },
++  "Touchpad enabled": {
++    "Touchpad enabled": "Touchpad đã BẬT"
++  },
++  "Touchpad disabled": {
++    "Touchpad disabled": "Touchpad đã TẮT"
++  },
++  "Toggle replay": {
++    "Toggle replay": "Bật hoặc tắt Replay"
++  },
++  "Save replay": {
++    "Save replay": "Lưu Replay"
++  },
++  "● Replay on": {
++    "● Replay on": "● Đang chạy Replay"
++  },
++  "Stop replay": {
++    "Stop replay": "Tắt Replay"
++  },
++  "Saving replay…": {
++    "Saving replay…": "Đang lưu Replay…"
++  },
++  "Unlock the session before starting replay.": {
++    "Unlock the session before starting replay.": "Mở khóa máy trước khi bật Replay."
++  },
++  "The recorder did not respond in time.": {
++    "The recorder did not respond in time.": "Bộ quay không phản hồi kịp thời."
+   }
  }
---- a/Modules/Lock/LockScreenContent.qml
-+++ b/Modules/Lock/LockScreenContent.qml
-@@ -14,10 +14,23 @@
- 
-     property string passwordBuffer: ""
-     property bool inputRevealed: false
-+    readonly property bool wallpaperOnly: !demoMode && !inputRevealed
-     signal inputRevealRequested(bool revealed)
- 
-     function setInputRevealed(revealed) {
-         inputRevealRequested(revealed);
-+    }
-+
-+    function dismissControls() {
-+        if (demoMode || unlocking || pam?.authBusy || pam?.u2fPending || pam?.awaitingUserInput)
-+            return;
-+        passwordEdited("");
-+        setInputRevealed(false);
-+    }
-+
-+    onWallpaperOnlyChanged: {
-+        if (!demoMode && !unlocking)
-+            Qt.callLater(root.focusPasswordField);
-     }
-     property bool demoMode: false
-     property bool greeterPreview: false
-@@ -48,9 +61,12 @@
-     }
- 
-     function focusPasswordField() {
--        if (demoMode)
--            return;
--        authWidget?.focusPasswordField();
-+        if (demoMode || !enabled || powerMenu.isVisible || switchUserPicker.shouldBeVisible)
-+            return;
-+        if (wallpaperOnly)
-+            wallpaperTap.forceActiveFocus();
-+        else
-+            authWidget?.focusPasswordField();
-     }
- 
-     function showPowerMenu() {
-@@ -141,9 +157,35 @@
-         id: background
-         anchors.fill: parent
-         screenName: root.screenName
-+        wallpaperOnly: root.wallpaperOnly
-+    }
-+
-+    // Sit behind the widgets so their buttons and text input keep normal clicks.
-+    MouseArea {
-+        id: wallpaperTap
-+        anchors.fill: parent
-+        enabled: !root.demoMode && !root.unlocking && !powerMenu.isVisible && !switchUserPicker.shouldBeVisible
-+        focus: root.wallpaperOnly
-+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-+        onClicked: mouse => {
-+            if (root.wallpaperOnly)
-+                root.setInputRevealed(true);
-+            else if (!widgetLayer.childAt(mouse.x, mouse.y)?.widgetType)
-+                root.dismissControls();
-+        }
-     }
- 
-     Keys.onPressed: event => {
-+        if (root.wallpaperOnly && wallpaperTap.enabled) {
-+            event.accepted = true;
-+            root.setInputRevealed(true);
-+            return;
-+        }
-+        if (!root.demoMode && event.key === Qt.Key_Escape && wallpaperTap.enabled) {
-+            root.dismissControls();
-+            event.accepted = true;
-+            return;
-+        }
-         if (widgetLayer.handleKey(event)) {
-             event.accepted = true;
-             return;
-@@ -157,7 +199,13 @@
-     WidgetEditLayer {
-         id: widgetLayer
-         anchors.fill: parent
--        focus: true
-+        // Keep the widgets loaded so the password field is ready on the first click.
-+        enabled: !root.wallpaperOnly
-+        focus: !root.wallpaperOnly
-+        opacity: root.wallpaperOnly ? 0 : 1
-+        Behavior on opacity {
-+            NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
-+        }
-         screenName: root.screenName
-         lockScreen: true
-         greeter: root.greeterPreview
-@@ -217,6 +265,19 @@
-         }
-     }
- 
-+    Shortcut {
-+        sequence: "Meta+X"
-+        context: Qt.WindowShortcut
-+        autoRepeat: false
-+        enabled: root.enabled && !root.demoMode && !root.unlocking && !!root.sessionLock
-+        onActivated: {
-+            if (powerMenu.isVisible)
-+                powerMenu.hide();
-+            else
-+                root.showPowerMenu();
-+        }
-+    }
-+
-     LockPowerMenu {
-         id: powerMenu
-         expressive: true
---- a/Modules/Lock/Widgets/LockAuthWidget.qml
-+++ b/Modules/Lock/Widgets/LockAuthWidget.qml
-@@ -76,9 +76,17 @@
-     }
- 
-     function focusPasswordField() {
--        if (demoMode)
-+        if (demoMode || lockHost?.wallpaperOnly)
-             return;
-         passwordField.forceActiveFocus();
-+    }
-+
-+    onInputRevealedChanged: {
-+        if (!inputRevealed && !demoMode) {
-+            passwordBox.showPassword = false;
-+            if (keyboardController.isKeyboardActive)
-+                keyboardController.hide();
-+        }
-     }
- 
-     function currentAuthFeedbackText() {
---- a/Modules/Lock/Lock.qml
-+++ b/Modules/Lock/Lock.qml
-@@ -16,10 +16,16 @@
-     property bool inputRevealed: false
-     property bool shouldLock: false
- 
--    onSharedPasswordBufferChanged: {
--        if (!powerOffFadeTimer.running)
--            return;
--        cancelPowerOffFade();
-+    function noteLockActivity() {
-+        if (powerOffFadeTimer.running)
-+            cancelPowerOffFade();
-+        IdleService.noteLockActivity();
-+    }
-+
-+    onSharedPasswordBufferChanged: noteLockActivity()
-+    onInputRevealedChanged: {
-+        if (inputRevealed)
-+            noteLockActivity();
-     }
- 
-     onShouldLockChanged: {
-@@ -234,6 +240,8 @@
-         }
- 
-         function onSessionResumed() {
-+            if (root.shouldLock)
-+                root.noteLockActivity();
-             if (!shouldLock || sessionLock.locked)
-                 return;
-             resumeRelockTimer.restart();
---- a/Services/IdleService.qml
-+++ b/Services/IdleService.qml
-@@ -30,7 +30,38 @@
-     onLockTimeoutChanged: _rearmIdleMonitors()
-     onSuspendTimeoutChanged: _rearmIdleMonitors()
-     onPostLockMonitorTimeoutChanged: _rearmIdleMonitors()
--    onIsShellLockedChanged: _rearmIdleMonitors()
-+    onIsShellLockedChanged: {
-+        // A desktop fade can still finish after its idle monitor is disabled.
-+        if (isShellLocked)
-+            cancelFadeToDpms();
-+        else
-+            lockActivity.stop();
-+        _rearmIdleMonitors();
-+    }
-+
-+    function noteLockActivity() {
-+        if (!isShellLocked)
-+            return;
-+        if (!lockActivity.running)
-+            cancelFadeToDpms();
-+        if (monitorsOff)
-+            requestMonitorOn();
-+        lockActivity.restart();
-+    }
-+
-+    // Ignore stale idle signals until one complete screen timeout after input.
-+    // If the compositor never sent a wake transition, still honor genuine idle.
-+    Timer {
-+        id: lockActivity
-+        interval: Math.max(1, root.postLockMonitorTimeout || root.monitorTimeout) * 1000
-+        onTriggered: {
-+            if (!root.isShellLocked || root.monitorsOff)
-+                return;
-+            if ((postLockMonitorOffMonitor.enabled && postLockMonitorOffMonitor.isIdle)
-+                    || (monitorOffMonitor.enabled && monitorOffMonitor.isIdle))
-+                root.requestMonitorOff();
-+        }
-+    }
- 
-     function _applyMonitorEnableds() {
-         // Gate on the shell's own inhibit state rather than relying on the
-@@ -195,11 +226,17 @@
-     Connections {
-         target: root
-         function onRequestMonitorOff() {
-+            if (root.isShellLocked && lockActivity.running) {
-+                root.cancelFadeToDpms();
-+                return;
-+            }
-             monitorsOff = true;
-             CompositorService.powerOffMonitors();
-         }
- 
-         function onRequestMonitorOn() {
-+            if (root.isShellLocked && root.monitorsOff)
-+                lockActivity.restart();
-             monitorsOff = false;
-             CompositorService.powerOnMonitors();
-         }
---- a/Modules/ControlCenter/Details/NetworkDetail.qml
-+++ b/Modules/ControlCenter/Details/NetworkDetail.qml
-@@ -571,7 +571,7 @@
- 
-             readonly property bool isConnected: modelData.ssid === NetworkService.currentWifiSSID
-             readonly property bool isConnecting: NetworkService.isWifiConnecting && NetworkService.connectingSSID === modelData.ssid
--            readonly property int signalStrength: modelData.signal || 0
-+            readonly property int signalStrength: isConnected ? NetworkService.wifiSignalStrength : (modelData.signal || 0)
-             readonly property bool sharesQrCode: modelData.secured && modelData.saved && !(modelData.enterprise || false)
- 
-             width: pageList.width
-@@ -596,7 +596,8 @@
-                     parts.push(modelData.secured ? I18n.tr("Secured") : I18n.tr("Open", "network security type", true));
-                 if (modelData.saved)
-                     parts.push(I18n.tr("Saved", "wifi network status, network has a saved profile", true));
--                parts.push(signalStrength + "%");
-+                if (!isConnected || signalStrength > 0)
-+                    parts.push(signalStrength + "%");
-                 return parts.join(" • ");
-             }
-             subtitleColor: isConnecting ? Theme.warning : Theme.surfaceVariantText
---- a/Modules/DDash/Media/MediaSinkMute.qml
-+++ b/Modules/DDash/Media/MediaSinkMute.qml
-@@ -10,6 +10,6 @@
-         if (!AudioService.sink?.audio)
-             return;
-         SessionData.suppressOSDTemporarily();
--        AudioService.sink.audio.muted = !AudioService.sink.audio.muted;
-+        AudioService.toggleMute();
-     }
- }
---- a/Modules/DIsland/IslandSystemSource.qml
-+++ b/Modules/DIsland/IslandSystemSource.qml
-@@ -20,7 +20,7 @@
-     readonly property bool levelActivity: volumeActivity || micActivity || brightnessActivity
-     readonly property var audio: volumeActivity ? AudioService.sink?.audio : (micActivity ? AudioService.source?.audio : null)
-     readonly property bool available: levelActivity ? (brightnessActivity ? BrightnessService.brightnessAvailable : !!audio) : true
--    readonly property bool muted: !!audio && (audio.muted ?? false)
-+    readonly property bool muted: volumeActivity ? AudioService.sinkSilent : !!audio && (audio.muted ?? false)
-     readonly property bool mutable: volumeActivity || micActivity
-     readonly property real value: {
-         switch (kind) {
-@@ -137,7 +137,7 @@
-         SessionData.suppressOSDTemporarily();
-         switch (kind) {
-         case "volume":
--            AudioService.setVolume(Math.round(clampedRatio * maximum));
-+            AudioService.setVolume(Math.round(clampedRatio * maximum), true);
-             return;
-         case "mic":
-             AudioService.setMicVolume(Math.round(clampedRatio * maximum));
---- a/Modules/OSD/MicVolumeOSD.qml
-+++ b/Modules/OSD/MicVolumeOSD.qml
-@@ -9,7 +9,7 @@
-     osdKind: "mic"
- 
-     readonly property var audio: AudioService.source?.audio ?? null
--    readonly property bool muted: audio?.muted ?? false
-+    readonly property bool muted: AudioService.micIsSilent(audio)
- 
-     iconName: muted ? "mic_off" : "mic"
-     insetIconName: "mic"
-@@ -29,10 +29,10 @@
-         }
-     }
- 
--    onIconClicked: AudioService.toggleMicMute()
-+    onIconClicked: AudioService.toggleMicButton(audio)
-     onLevelRequested: level => {
-         SessionData.suppressOSDTemporarily();
--        audio.volume = level / 100;
-+        AudioService.adjustMicLevel(audio, level);
-     }
- 
-     Connections {
---- a/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
-+++ b/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
-@@ -136,13 +136,10 @@
-     onBackgroundClicked: close()
-
-     content: Component {
--        Rectangle {
--            id: contentRoot
--
-+        Item {
-             implicitWidth: 340
-             implicitHeight: contentColumn.implicitHeight + PopoutMetrics.contentPadding * 2
-             anchors.fill: parent
--            color: "transparent"
-             focus: true
-
-             Keys.onEscapePressed: event => {
-@@ -156,32 +153,42 @@
-                 anchors.margins: PopoutMetrics.contentPadding
-                 spacing: Theme.spacingXXS
-
--                Row {
-+                DListRow {
-+                    id: appHeader
-                     width: parent.width
--                    height: BarMetrics.menuRowHeight
--                    spacing: Theme.spacingS
-+                    height: Math.max(BarMetrics.menuRowHeight, appLabel.implicitHeight + Theme.spacingS * 2)
-+                    Accessible.role: Accessible.Heading
-+                    Accessible.name: root.appName
-
--                    IconImage {
--                        width: Theme.iconSizeMedium
--                        height: Theme.iconSizeMedium
--                        source: Paths.getAppIcon(root.appId, DesktopEntries.heuristicLookup(root.appId))
--                        asynchronous: true
--                        mipmap: true
--                        smooth: true
--                        anchors.verticalCenter: parent.verticalCenter
--                    }
-+                    Row {
-+                        anchors.fill: parent
-+                        anchors.leftMargin: Theme.spacingL
-+                        anchors.rightMargin: Theme.spacingL
-+                        spacing: Theme.spacingS
-+
-+                        IconImage {
-+                            width: Theme.iconSizeMedium
-+                            height: Theme.iconSizeMedium
-+                            source: Paths.getAppIcon(root.appId, DesktopEntries.heuristicLookup(root.appId))
-+                            asynchronous: true
-+                            mipmap: true
-+                            smooth: true
-+                            anchors.verticalCenter: parent.verticalCenter
-+                        }
-
--                    StyledText {
--                        width: parent.width - Theme.iconSizeMedium - Theme.spacingS
--                        text: root.appName
--                        color: Theme.surfaceText
--                        font.pixelSize: Theme.fontSizeMedium
--                        font.weight: Theme.fontWeightMedium
--                        elide: Text.ElideRight
--                        maximumLineCount: 2
--                        wrapMode: Text.Wrap
--                        clip: true
--                        anchors.verticalCenter: parent.verticalCenter
-+                        StyledText {
-+                            id: appLabel
-+                            width: Math.max(0, parent.width - Theme.iconSizeMedium - parent.spacing)
-+                            text: root.appName
-+                            color: appHeader.contentColor
-+                            font.pixelSize: Theme.fontSizeMedium
-+                            font.weight: Theme.fontWeightMedium
-+                            elide: Text.ElideRight
-+                            maximumLineCount: 2
-+                            wrapMode: Text.Wrap
-+                            clip: true
-+                            anchors.verticalCenter: parent.verticalCenter
-+                        }
-                     }
-                 }
-
-@@ -258,10 +265,13 @@
-                 Rectangle {
-                     width: parent.width
-                     height: Theme.dividerWidth
--                    color: Theme.outlineVariant
-+                    color: Theme.outlineMedium
-                 }
-
--                Item {
-+                DListRow {
-+                    id: outRow
-+                    firstInGroup: true
-+                    lastInGroup: false
-                     visible: root.scratchpadName !== ""
-                     width: parent.width
-                     height: BarMetrics.menuRowHeight
-@@ -274,20 +284,25 @@
-                         DIcon {
-                             name: "outbox"
-                             size: Theme.iconSizeSmall
--                            color: Theme.surfaceText
-+                            color: outRow.contentColor
-                             anchors.verticalCenter: parent.verticalCenter
-                         }
-
-                         StyledText {
-+                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
-+                            elide: Text.ElideMiddle
-                             text: I18n.tr("Move out of scratchpad", "window context menu action, brings the window back from the special workspace")
--                            color: Theme.surfaceText
-+                            color: outRow.contentColor
-                             font.pixelSize: Theme.fontSizeSmall
-                             anchors.verticalCenter: parent.verticalCenter
-                         }
-                     }
-
-                     StateLayer {
--                        cornerRadius: BarMetrics.menuItemRadius
-+                        topLeftRadius: outRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                        topRightRadius: topLeftRadius
-+                        bottomLeftRadius: outRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                        bottomRightRadius: bottomLeftRadius
-                         onClicked: {
-                             CompositorService.moveWindowOutOfSpecial(root.currentWindow);
-                             root.close();
-@@ -296,9 +311,14 @@
-                 }
-
-                 Repeater {
-+                    id: destinations
-                     model: root.scratchpadName !== "" ? [] : CompositorService.specialWorkspaceNames
-
--                    Item {
-+                    DListRow {
-+                        id: destinationRow
-+                        firstInGroup: index === 0
-+                        lastInGroup: false
-+                        required property int index
-                         required property string modelData
-
-                         width: parent.width
-@@ -312,20 +332,25 @@
-                             DIcon {
-                                 name: "inbox"
-                                 size: Theme.iconSizeSmall
--                                color: Theme.surfaceText
-+                                color: destinationRow.contentColor
-                                 anchors.verticalCenter: parent.verticalCenter
-                             }
-
-                             StyledText {
-+                                width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
-+                                elide: Text.ElideMiddle
-                                 text: modelData === "special" ? I18n.tr("Move to scratchpad", "window context menu action, sends the window to the unnamed special workspace") : I18n.tr("Move to scratchpad: %1", "%1 is the named special workspace").arg(modelData)
--                                color: Theme.surfaceText
-+                                color: destinationRow.contentColor
-                                 font.pixelSize: Theme.fontSizeSmall
-                                 anchors.verticalCenter: parent.verticalCenter
-                             }
-                         }
-
-                         StateLayer {
--                            cornerRadius: BarMetrics.menuItemRadius
-+                            topLeftRadius: destinationRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                            topRightRadius: topLeftRadius
-+                            bottomLeftRadius: destinationRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                            bottomRightRadius: bottomLeftRadius
-                             onClicked: {
-                                 CompositorService.moveWindowToSpecial(root.currentWindow, modelData);
-                                 root.close();
-@@ -334,7 +359,10 @@
-                     }
-                 }
-
--                Item {
-+                DListRow {
-+                    id: ruleRow
-+                    firstInGroup: root.scratchpadName === "" && destinations.count === 0
-+                    lastInGroup: false
-                     visible: CompositorService.supportsWindowRules
-                     width: parent.width
-                     height: BarMetrics.menuRowHeight
-@@ -347,25 +375,33 @@
-                         DIcon {
-                             name: root.hasMatchingRule ? "edit" : "rule"
-                             size: Theme.iconSizeSmall
--                            color: Theme.surfaceText
-+                            color: ruleRow.contentColor
-                             anchors.verticalCenter: parent.verticalCenter
-                         }
-
-                         StyledText {
-+                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
-+                            elide: Text.ElideMiddle
-                             text: root.hasMatchingRule ? I18n.tr("Edit Window Rule") : I18n.tr("Add window rule")
--                            color: Theme.surfaceText
-+                            color: ruleRow.contentColor
-                             font.pixelSize: Theme.fontSizeSmall
-                             anchors.verticalCenter: parent.verticalCenter
-                         }
-                     }
-
-                     StateLayer {
--                        cornerRadius: BarMetrics.menuItemRadius
-+                        topLeftRadius: ruleRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                        topRightRadius: topLeftRadius
-+                        bottomLeftRadius: ruleRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                        bottomRightRadius: bottomLeftRadius
-                         onClicked: root.openWindowRule()
-                     }
-                 }
-
--                Item {
-+                DListRow {
-+                    id: killRow
-+                    firstInGroup: !ruleRow.visible && root.scratchpadName === "" && destinations.count === 0
-+                    lastInGroup: true
-                     width: parent.width
-                     height: BarMetrics.menuRowHeight
-
-@@ -377,20 +413,25 @@
-                         DIcon {
-                             name: "close"
-                             size: Theme.iconSizeSmall
--                            color: Theme.error
-+                            color: Theme.isLightColor(Theme.cardSurface) ? "#a61b26" : "#ffb4ab"
-                             anchors.verticalCenter: parent.verticalCenter
-                         }
-
-                         StyledText {
-+                            width: parent.width - Theme.iconSizeSmall - Theme.spacingS * 2
-+                            elide: Text.ElideMiddle
-                             text: I18n.tr("Kill Process")
--                            color: Theme.error
-+                            color: Theme.isLightColor(Theme.cardSurface) ? "#a61b26" : "#ffb4ab"
-                             font.pixelSize: Theme.fontSizeSmall
-                             anchors.verticalCenter: parent.verticalCenter
-                         }
-                     }
-
-                     StateLayer {
--                        cornerRadius: BarMetrics.menuItemRadius
-+                        topLeftRadius: killRow.firstInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                        topRightRadius: topLeftRadius
-+                        bottomLeftRadius: killRow.lastInGroup ? Theme.groupedListOuterRadius : Theme.groupedListInnerRadius
-+                        bottomRightRadius: bottomLeftRadius
-                         stateColor: Theme.error
-                         enabled: root.pid > 0
-                         disabled: root.pid <= 0

@@ -6,12 +6,12 @@ source "$repo/lib/common.sh"
 (( EUID != 0 )) || die 'Run this script as your desktop user.'
 [[ $# == 0 ]] || die 'Usage: bash scripts/install-dms-overlay.sh'
 # The UI version is pinned independently of the installed launcher.
-ui_tag=v2.1.2
-revision=43255a46ea01e9d0de1fe8ce9897c0d71566b2a8
+ui_tag=v2.2.1
+revision=52f8e6d44ec9b71078787df55e31fa548709e003
 launcher=$(dms version) || die 'Could not determine the Dux Shell version.'
 case "$launcher" in
-    "dms $ui_tag"|"dms v2.2.1") ;;
-    *) die "Expected dms $ui_tag or dms v2.2.1, found $launcher." ;;
+    "dms $ui_tag") ;;
+    *) die "Expected dms $ui_tag, found $launcher." ;;
 esac
 
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
@@ -35,9 +35,8 @@ ui=$scratch/source/quickshell
 rm -- "$ui/DCommon"
 cp -a -- "$scratch/source/dux-qml-common/DCommon" "$ui/DCommon"
 # Materialize the shared controls before applying their style changes.
-for overlay in layout contrast; do
-    patch -s -d "$ui" -p1 --forward --batch --fuzz=0 < "$repo/templates/dms-overlay/$overlay.patch"
-done
+patch -s -d "$ui" -p1 --forward --batch --fuzz=0 < "$repo/templates/dms-overlay/layout.patch"
+[[ -f "$ui/Modules/ControlCenter/Widgets/AirplaneModeTile.qml" ]] || die 'Missing airplane mode widget.'
 mv -T --no-clobber -- "$ui" "$dest"
 [[ ! -e $ui && -f "$dest/shell.qml" ]] || die 'Could not install the DMS overlay.'
 {
