@@ -73,6 +73,8 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 
 ### Desktop features and customization
 
+Keyboard navigation in the power menu, launcher, clipboard, notifications and other lists keeps the row background consistent. The selected row uses an outline that follows the theme’s border color. The launcher and dropdowns use their own frame colors. Active settings and warning colors remain visible.
+
 - Select **Hyprland** in the login screen. Select **Plasma** to troubleshoot a broken Hyprland configuration.
 - The desktop setup installs Firefox, Haruna and Super Productivity from Flathub for your user account. Brave remains the default browser for web links.
 - Double-click a local image in Dolphin to open it in **Gwenview**. Use **Space** and **Backspace** to move through the folder. Videos open in **Haruna**, which builds a playlist from the other videos in the same folder.
