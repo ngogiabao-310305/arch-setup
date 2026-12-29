@@ -1003,6 +1003,87 @@ index d68156c..427fc1e 100644
                          readonly property bool sharesQrCode: modelData.secured && modelData.saved && !(modelData.enterprise || false)
  
                          width: parent?.width ?? column.width
+diff --git clean/Modules/ControlCenter/Widgets/AudioDeviceTile.qml work/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
+index 688c84e..fa4cb0b 100644
+--- a/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
++++ b/Modules/ControlCenter/Widgets/AudioDeviceTile.qml
+@@ -16,20 +16,20 @@ CcTile {
+     iconName: {
+         if (!isInput)
+             return AudioService.sinkVolumeIconName;
+-        return audio && !audio.muted ? "mic" : "mic_off";
++        return AudioService.micIsSilent(audio) ? "mic_off" : "mic";
+     }
+     title: node?.description || (isInput ? I18n.tr("No input device", "audio status") : I18n.tr("No output device", "audio status"))
+     subtitle: {
+         if (!audio)
+             return I18n.tr("Select device", "audio status");
+-        if (audio.muted)
++        if (isInput ? AudioService.micIsSilent(audio) : audio.muted)
+             return I18n.tr("Muted", "audio status");
+         const volume = AudioService.getNodeVolume(root.node);
+         if (typeof volume !== "number" || isNaN(volume))
+             return "0%";
+         return Math.round(volume * 100) + "%";
+     }
+-    active: !!audio && !audio.muted
++    active: isInput ? !AudioService.micIsSilent(audio) : !!audio && !audio.muted
+     showExpand: true
+     available: widgetDef?.enabled ?? true
+     tallContent: Component {
+@@ -55,7 +55,10 @@ CcTile {
+     onClicked: {
+         if (!audio)
+             return;
+-        audio.muted = !audio.muted;
++        if (isInput)
++            AudioService.toggleMicButton(audio);
++        else
++            audio.muted = !audio.muted;
+     }
+ 
+     onWheel: wheelEvent => {
+@@ -63,8 +66,12 @@ CcTile {
+             return;
+         const current = AudioService.getNodeVolume(root.node) * 100;
+         const step = wheelEvent.angleDelta.y > 0 ? AudioService.wheelVolumeStep : -AudioService.wheelVolumeStep;
+-        audio.muted = false;
+-        AudioService.setNodeVolume(root.node, Math.max(0, Math.min(maxVolume, current + step)) / 100);
++        if (isInput) {
++            AudioService.adjustMicLevel(audio, current + step);
++        } else {
++            audio.muted = false;
++            AudioService.setNodeVolume(root.node, Math.max(0, Math.min(maxVolume, current + step)) / 100);
++        }
+         wheelEvent.accepted = true;
+     }
+     expandedContent: Component {
+diff --git clean/Modules/ControlCenter/Widgets/AudioSliderRow.qml work/Modules/ControlCenter/Widgets/AudioSliderRow.qml
+index eac2d0f..208eaf2 100644
+--- a/Modules/ControlCenter/Widgets/AudioSliderRow.qml
++++ b/Modules/ControlCenter/Widgets/AudioSliderRow.qml
+@@ -31,13 +31,20 @@ CcSliderRow {
+         if (!audio)
+             return;
+         SessionData.suppressOSDTemporarily();
+-        audio.muted = !audio.muted;
++        if (isInput)
++            AudioService.toggleMicButton(audio);
++        else
++            audio.muted = !audio.muted;
+     }
+ 
+     onSliderValueChanged: newValue => {
+         if (!audio)
+             return;
+         SessionData.suppressOSDTemporarily();
++        if (isInput) {
++            AudioService.adjustMicLevel(audio, newValue);
++            return;
++        }
+         AudioService.setNodeVolume(node, newValue / 100);
+         if (newValue > 0 && audio.muted)
+             audio.muted = false;
 diff --git clean/Modules/ControlCenter/Widgets/CcEmptyState.qml work/Modules/ControlCenter/Widgets/CcEmptyState.qml
 index d7d039c..6d237f9 100644
 --- a/Modules/ControlCenter/Widgets/CcEmptyState.qml
@@ -1055,6 +1136,32 @@ index 2182c9d..8c82336 100644
          Row {
              id: headerRow
              anchors.top: parent.top
+diff --git clean/Modules/DBar/Widgets/ControlCenterButton.qml work/Modules/DBar/Widgets/ControlCenterButton.qml
+index 27c3245..808547c 100644
+--- a/Modules/DBar/Widgets/ControlCenterButton.qml
++++ b/Modules/DBar/Widgets/ControlCenterButton.qml
+@@ -185,7 +185,7 @@ BasePill {
+     function getMicIconName() {
+         if (!AudioService.source?.audio)
+             return "mic";
+-        if (AudioService.source.audio.muted || AudioService.source.audio.volume === 0)
++        if (AudioService.micIsSilent(AudioService.source.audio))
+             return "mic_off";
+         return "mic";
+     }
+@@ -259,10 +259,9 @@ BasePill {
+         if (res.units <= 0)
+             return true;
+         const step = res.isTouchpad ? res.units : 5 * res.units;
+-        const currentVolume = AudioService.source.audio.volume * 100;
++        const currentVolume = AudioService.sourceVolumePercent;
+         const newVolume = res.sign > 0 ? Math.min(100, currentVolume + step) : Math.max(0, currentVolume - step);
+-        AudioService.source.audio.muted = false;
+-        AudioService.source.audio.volume = newVolume / 100;
++        AudioService.adjustMicLevel(AudioService.source.audio, newVolume);
+         AudioService.micVolumeChanged();
+         return true;
+     }
 diff --git clean/Modules/DBar/Widgets/FocusedWindowContextMenu.qml work/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
 index 111723c..38c0463 100644
 --- a/Modules/DBar/Widgets/FocusedWindowContextMenu.qml
@@ -1842,14 +1949,17 @@ index 5ed1ca1..2ad8249 100644
                  return;
              resumeRelockTimer.restart();
 diff --git clean/Modules/Lock/LockScreenBackground.qml work/Modules/Lock/LockScreenBackground.qml
-index 46dbc01..0e9b9f3 100644
+index 46dbc01..16a4adf 100644
 --- a/Modules/Lock/LockScreenBackground.qml
 +++ b/Modules/Lock/LockScreenBackground.qml
-@@ -12,6 +12,11 @@ Item {
+@@ -12,6 +12,14 @@ Item {
      id: root
      property string screenName: ""
      property bool asynchronous: false
 +    property bool wallpaperOnly: false
++    // A baked frame already contains the scrim and blur. Keep the original
++    // wallpaper loaded while the password controls can appear and disappear.
++    property bool liveEffects: false
 +    property real effectStrength: wallpaperOnly ? 0 : 1
 +    Behavior on effectStrength {
 +        NumberAnimation { duration: 180; easing.type: Easing.OutQuad }
@@ -1857,7 +1967,24 @@ index 46dbc01..0e9b9f3 100644
      readonly property bool hasCustomWallpaper: SettingsData.lockScreenWallpaperPath !== ""
  
      function encodeFileUrl(path) {
-@@ -49,7 +54,7 @@ Item {
+@@ -21,14 +29,14 @@ Item {
+     }
+     readonly property string renderKey: LockPlacementService.backgroundKey(screenName, width, height)
+     // Decoding and blurring the wallpaper at lock time holds back the lock surface's first frame.
+-    readonly property string bakedPath: asynchronous ? "" : LockPlacementService.bakedBackgroundFor(screenName, renderKey)
++    readonly property string bakedPath: asynchronous || liveEffects ? "" : LockPlacementService.bakedBackgroundFor(screenName, renderKey)
+     readonly property bool baked: bakedPath !== "" && bakedImage.status !== Image.Error
+     readonly property bool liveReady: wallpaperBackground.active ? (wallpaperBackground.item?.ready ?? false) : (backdropLoader.item?.ready || backdropLoader.item?.liveReady || false)
+     readonly property bool ready: baked || liveReady
+ 
+     // For the loaders' own bindings: read through a property, the answer is still the old one when their size changes.
+     function bakedNow() {
+-        return !asynchronous && bakedImage.status !== Image.Error && LockPlacementService.bakedBackgroundFor(screenName, LockPlacementService.backgroundKey(screenName, width, height)) !== "";
++        return !liveEffects && !asynchronous && bakedImage.status !== Image.Error && LockPlacementService.bakedBackgroundFor(screenName, LockPlacementService.backgroundKey(screenName, width, height)) !== "";
+     }
+ 
+     Rectangle {
+@@ -49,7 +57,7 @@ Item {
  
          sourceComponent: DBackdrop {
              screenName: root.screenName
@@ -1866,7 +1993,12 @@ index 46dbc01..0e9b9f3 100644
              blurMax: Theme.lockScreenBlurMax
          }
      }
-@@ -82,7 +87,7 @@ Item {
+@@ -78,11 +86,11 @@ Item {
+ 
+         sourceComponent: fillModeName === "Scrolling" ? scrollWallpaperComp : plainWallpaperComp
+ 
+-        layer.enabled: Theme.lockScreenBlur > 0
++        layer.enabled: Theme.lockScreenBlur > 0 && root.effectStrength > 0
          layer.effect: MultiEffect {
              autoPaddingEnabled: false
              blurEnabled: true
@@ -1875,7 +2007,7 @@ index 46dbc01..0e9b9f3 100644
              blurMax: Theme.lockScreenBlurMax
              blurMultiplier: 1
          }
-@@ -157,7 +162,7 @@ Item {
+@@ -157,7 +165,7 @@ Item {
      Rectangle {
          anchors.fill: parent
          color: Theme.screenOffColor
@@ -1885,7 +2017,7 @@ index 46dbc01..0e9b9f3 100644
      }
  
 diff --git clean/Modules/Lock/LockScreenContent.qml work/Modules/Lock/LockScreenContent.qml
-index b208242..a940999 100644
+index b208242..354f9ca 100644
 --- a/Modules/Lock/LockScreenContent.qml
 +++ b/Modules/Lock/LockScreenContent.qml
 @@ -14,11 +14,24 @@ FocusScope {
@@ -1928,11 +2060,12 @@ index b208242..a940999 100644
      }
  
      function showPowerMenu() {
-@@ -141,9 +157,35 @@ FocusScope {
+@@ -141,9 +157,36 @@ FocusScope {
          id: background
          anchors.fill: parent
          screenName: root.screenName
 +        wallpaperOnly: root.wallpaperOnly
++        liveEffects: !root.demoMode
 +    }
 +
 +    // Sit behind the widgets so their buttons and text input keep normal clicks.
@@ -1964,7 +2097,7 @@ index b208242..a940999 100644
          if (widgetLayer.handleKey(event)) {
              event.accepted = true;
              return;
-@@ -157,7 +199,13 @@ FocusScope {
+@@ -157,7 +200,13 @@ FocusScope {
      WidgetEditLayer {
          id: widgetLayer
          anchors.fill: parent
@@ -1979,7 +2112,7 @@ index b208242..a940999 100644
          screenName: root.screenName
          lockScreen: true
          greeter: root.greeterPreview
-@@ -222,6 +270,19 @@ FocusScope {
+@@ -222,6 +271,19 @@ FocusScope {
          }
      }
  
@@ -2983,7 +3116,7 @@ index b5f350f..086a82a 100644
                          verticalAlignment: Text.AlignVCenter
                      }
 diff --git clean/Services/AudioService.qml work/Services/AudioService.qml
-index 4407c1e..1121843 100644
+index 4407c1e..2516ab1 100644
 --- a/Services/AudioService.qml
 +++ b/Services/AudioService.qml
 @@ -210,6 +210,11 @@ Singleton {
@@ -3124,6 +3257,15 @@ index 4407c1e..1121843 100644
          root.source.audio.volume = clampedVolume / 100;
          micVolumeChanged();
          return `Microphone volume set to ${clampedVolume}%`;
+@@ -2018,7 +2071,7 @@ EOFCONFIG
+             return "No audio source available";
+         }
+ 
+-        root.source.audio.muted = !root.source.audio.muted;
++        root.toggleMicButton(root.source.audio);
+         return root.source.audio.muted ? "Microphone muted" : "Microphone unmuted";
+     }
+ 
 @@ -2026,14 +2079,11 @@ EOFCONFIG
          if (!root.source?.audio)
              return "No audio source available";
