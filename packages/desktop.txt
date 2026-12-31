@@ -30,6 +30,7 @@ ghostty
 dolphin
 ark
 gwenview
+qt6-imageformats
 okular
 filelight
 kdeconnect
