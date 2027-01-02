@@ -1,172 +1,172 @@
-# Phím tắt Arch Setup · Hyprland và DMS
+# Arch Setup shortcuts for Hyprland and DMS
 
-Nhấn **Super + /** để xem bảng phím ngay trên máy. **Super** là phím Windows, **PrtSc** là Print Screen. Các tổ hợp nối bằng “hoặc” có cùng chức năng.
+Press **Super + /** to see shortcuts on your desktop. **Super** is the Windows key and **PrtSc** is Print Screen. Shortcuts separated by “or” perform the same action.
 
-[Ứng dụng](#ứng-dụng) · [DMS](#dms) · [Cửa sổ](#cửa-sổ) · [Bố cục](#bố-cục) · [Workspace](#workspace) · [Màn hình](#màn-hình) · [Chụp và quay](#chụp-và-quay) · [Phần cứng](#phần-cứng) · [Ghostty](#ghostty)
+[Applications](#applications) · [DMS](#dms) · [Windows](#windows) · [Layout](#layout) · [Workspaces](#workspaces) · [Displays](#displays) · [Screenshots and recording](#screenshots-and-recording) · [Hardware](#hardware) · [Ghostty](#ghostty)
 
-Tài liệu bao gồm 156 tổ hợp bàn phím và chuột do Hyprland đăng ký trên máy tham chiếu, cùng các thao tác của plugin, bàn di chuột và phím tùy chỉnh trong Ghostty. Phím nội bộ mặc định của từng ứng dụng nằm ngoài phạm vi này.
+This guide covers the 156 keyboard and mouse bindings registered by Hyprland on the reference machine, plus plugin shortcuts, touchpad gestures and custom Ghostty bindings. It excludes application-specific defaults.
 
-## Ứng dụng
+## Applications
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Super + Ctrl` | Nhấn rồi thả hai phím để mở trình tìm ứng dụng. Cần plugin `workspace-wheel`. |
-| `Alt + Space` | Mở hoặc đóng thanh Spotlight. |
-| `Super + T` hoặc `Super + Enter` | Mở terminal Ghostty. |
-| `Super + E` | Mở trình quản lý tệp Dolphin. |
-| `Super + B` | Mở Brave. |
-| `Super + C` | Mở Visual Studio Code. |
-| `Super + Space` | Đổi giữa Telex Bamboo và bàn phím US. Lựa chọn được lưu cho lần đăng nhập sau. |
-| `Ctrl + Shift + Esc` hoặc `Ctrl + Alt + Delete` hoặc `Ctrl + Alt + M` | Mở hoặc chuyển đến trình quản lý tiến trình. |
+| `Super + Ctrl` | Press and release both keys to open the app launcher. Requires the `workspace-wheel` plugin. |
+| `Alt + Space` | Toggle the Spotlight bar. |
+| `Super + T` or `Super + Enter` | Open the Ghostty terminal. |
+| `Super + E` | Open the Dolphin file manager. |
+| `Super + B` | Open Brave. |
+| `Super + C` | Open Visual Studio Code. |
+| `Super + Space` | Switch between Bamboo Telex and US English across applications. The system remembers your choice at the next login. |
+| `Ctrl + Shift + Esc` or `Ctrl + Alt + Delete` or `Ctrl + Alt + M` | Open or focus the process manager. |
 
 ## DMS
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Super + /` hoặc `Super + Shift + /` | Xem bảng phím tắt Hyprland. |
-| `Super + I` hoặc `Super + ,` | Mở hoặc chuyển đến Cài đặt. |
-| `Super + A` | Mở trung tâm điều khiển. |
-| `Super + D` | Mở bảng tổng quan DMS. |
-| `Super + M` | Mở trang điều khiển nhạc và video. |
-| `Super + Y` | Mở trang hình nền. |
-| `Super + V` | Mở lịch sử bảng nhớ tạm. |
-| `Super + N` | Mở hoặc đóng ghi chú. |
-| `Super + Shift + N` | Mở rộng hoặc thu gọn ghi chú. |
-| `Super + Ctrl + N` | Mở hoặc đóng bảng thông báo. |
-| `Super + Shift + C` | Mở công cụ lấy màu. |
-| `Super + Alt + N` | Bật hoặc tắt chế độ ánh sáng ban đêm. |
-| `Super + Alt + I` | Bật hoặc tắt chế độ ngăn máy chuyển sang trạng thái nghỉ khi không hoạt động. |
-| `Super + L` hoặc `Super + Alt + L` | Khóa phiên làm việc. |
-| `Super + X` hoặc `Super + Shift + E` | Mở menu nguồn. |
+| `Super + /` or `Super + Shift + /` | Show the Hyprland shortcut list. |
+| `Super + I` or `Super + ,` | Open or focus Settings. |
+| `Super + A` | Open the control center. |
+| `Super + D` | Open the DMS dashboard. |
+| `Super + M` | Open media controls. |
+| `Super + Y` | Open the wallpaper panel. |
+| `Super + V` | Show clipboard history. |
+| `Super + N` | Toggle the notepad. |
+| `Super + Shift + N` | Expand or collapse the notepad. |
+| `Super + Ctrl + N` | Toggle the notification panel. |
+| `Super + Shift + C` | Open the color picker. |
+| `Super + Alt + N` | Toggle night light. |
+| `Super + Alt + I` | Toggle the idle inhibitor to keep the system awake while idle. |
+| `Super + L` or `Super + Alt + L` | Lock the session. |
+| `Super + X` or `Super + Shift + E` | Open the power menu. You can also use `Super + X` on the lock screen. |
 
-## Cửa sổ
+## Windows
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Super + Tab` hoặc `Super + O` | Xem tổng quan các cửa sổ và workspace. |
-| `Alt + Tab` | Chuyển sang cửa sổ tiếp theo và đưa lên trước. |
-| `Alt + Shift + Tab` | Chuyển về cửa sổ trước và đưa lên trước. |
-| `Super + Q` hoặc `Alt + F4` | Đóng cửa sổ hiện tại. |
-| `Super + Home` | Chọn cửa sổ đầu tiên. |
-| `Super + End` | Chọn cửa sổ cuối cùng. |
-| `Super + ←` hoặc `Super + H` | Chọn cửa sổ bên trái. |
-| `Super + ↓` hoặc `Super + J` | Chọn cửa sổ bên dưới. |
-| `Super + ↑` hoặc `Super + K` | Chọn cửa sổ bên trên. |
-| `Super + →` | Chọn cửa sổ bên phải. |
-| `Super + Shift + ←` hoặc `Super + Shift + H` | Di chuyển cửa sổ sang trái. |
-| `Super + Shift + ↓` hoặc `Super + Shift + J` | Di chuyển cửa sổ sang dưới. |
-| `Super + Shift + ↑` hoặc `Super + Shift + K` | Di chuyển cửa sổ sang trên. |
-| `Super + Shift + →` hoặc `Super + Shift + L` | Di chuyển cửa sổ sang phải. |
-| `Super + Alt + H` | Đưa cửa sổ vào vùng ẩn hoặc đưa từ vùng ẩn về workspace đang dùng. |
-| `Super + S` | Hiện hoặc ẩn vùng chứa các cửa sổ đã giấu. |
-| `Super + Ctrl + S` | Chuyển cửa sổ đang chọn về workspace hiện tại (`+0`). |
-| `Super + Esc` | Đóng vùng đặc biệt nếu đang mở và chuyển sang workspace trống trên cùng màn hình nếu cần. |
+| `Super + Tab` or `Super + O` | Show the window and workspace overview. |
+| `Alt + Tab` | Focus the next window and bring it to the front. |
+| `Alt + Shift + Tab` | Focus the previous window and bring it to the front. |
+| `Super + Q` or `Alt + F4` | Close the active window. |
+| `Super + Home` | Focus the first window. |
+| `Super + End` | Focus the last window. |
+| `Super + ←` or `Super + H` | Focus the window to the left. |
+| `Super + ↓` or `Super + J` | Focus the window below. |
+| `Super + ↑` or `Super + K` | Focus the window above. |
+| `Super + →` | Focus the window to the right. |
+| `Super + Shift + ←` or `Super + Shift + H` | Move the window left. |
+| `Super + Shift + ↓` or `Super + Shift + J` | Move the window down. |
+| `Super + Shift + ↑` or `Super + Shift + K` | Move the window up. |
+| `Super + Shift + →` or `Super + Shift + L` | Move the window right. |
+| `Super + Alt + H` | Send the window to the scratchpad or bring it back to the current workspace. |
+| `Super + S` | Show or hide the scratchpad. |
+| `Super + Ctrl + S` | Move the selected window to the current workspace (`+0`). |
+| `Super + Esc` | Hide any open special workspace. If the current workspace has windows, switch to an empty one on the same display. |
 
-## Bố cục
+## Layout
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Super + F` | Bật hoặc tắt phóng to cửa sổ. |
-| `Super + Ctrl + F` | Phóng to cửa sổ. Nhấn lại vẫn giữ kích thước phóng to. |
-| `Super + Shift + F` | Bật hoặc tắt toàn màn hình. |
-| `Super + Shift + T` | Chuyển giữa cửa sổ nổi và cửa sổ xếp ô. |
-| `Super + W` | Tạo hoặc giải tán nhóm cửa sổ. |
-| `Super + Shift + W` | Mở bảng quy tắc cửa sổ. |
-| `Super + R` | Đổi hướng chia ô ngang hoặc dọc. |
-| `Super + [` | Chọn trước hướng chia ô về bên trái. |
-| `Super + ]` | Chọn trước hướng chia ô về bên phải. |
-| `Super + -` | Giảm chiều rộng 100 px mỗi bước. Có thể nhấn giữ. |
-| `Super + =` | Tăng chiều rộng 100 px mỗi bước. Có thể nhấn giữ. |
-| `Super + Shift + -` | Giảm chiều cao 100 px mỗi bước. Có thể nhấn giữ. |
-| `Super + Shift + =` | Tăng chiều cao 100 px mỗi bước. Có thể nhấn giữ. |
-| `Super + kéo chuột trái` | Di chuyển cửa sổ. |
-| `Super + kéo chuột phải` | Thay đổi kích thước cửa sổ. |
-| `Ctrl + Shift + cuộn` | Cuộn lên để phóng to ô dưới con trỏ, cuộn xuống để thu nhỏ. Với plugin `window-wheel-zoom`, thả một phím khi đã phóng từ nửa mức trở lên để phóng tối đa, dưới mức đó để trở về ô cũ. |
+| `Super + F` | Maximize or restore the window. |
+| `Super + Ctrl + F` | Maximize the window. Pressing again leaves it maximized. |
+| `Super + Shift + F` | Toggle fullscreen mode. |
+| `Super + Shift + T` | Switch between floating and tiled modes. |
+| `Super + W` | Group or ungroup windows. |
+| `Super + Shift + W` | Open the window rules editor. |
+| `Super + R` | Switch between horizontal and vertical splits. |
+| `Super + [` | Place the next split on the left. |
+| `Super + ]` | Place the next split on the right. |
+| `Super + -` | Decrease the width by 100 px. Hold to repeat. |
+| `Super + =` | Increase the width by 100 px. Hold to repeat. |
+| `Super + Shift + -` | Decrease the height by 100 px. Hold to repeat. |
+| `Super + Shift + =` | Increase the height by 100 px. Hold to repeat. |
+| `Super + left-drag` | Move the window. |
+| `Super + right-drag` | Resize the window. |
+| `Ctrl + Shift + scroll` | With `window-wheel-zoom`, scroll up to enlarge the tile under the pointer or down to shrink it. Release either key at or above halfway to maximize the window, or below halfway to restore its original size. |
 
-## Workspace
+## Workspaces
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Super + 1–9` | Đến workspace 1 đến 9 theo phím số. |
-| `Super + 0` | Đến workspace 10. |
-| `Super + Alt + 1–9` | Đến workspace 11 đến 19 theo phím số. |
-| `Super + Alt + 0` | Đến workspace 20. |
-| `Super + Alt + G` | Nhập số workspace rồi nhấn Enter để chuyển đến, kể cả số lớn hơn 20. |
-| `Super + Alt + W` | Đổi tên workspace. |
-| `Super + Page Up` | Đến workspace có sẵn trước đó. |
-| `Super + Page Down` hoặc `Super + U` | Đến workspace có sẵn tiếp theo. |
-| `Super + Shift + 1–9` | Chuyển cửa sổ đến workspace 1 đến 9. |
-| `Super + Shift + Page Up` hoặc `Super + Shift + I` hoặc `Super + Ctrl + ↑` hoặc `Super + Ctrl + I` | Chuyển cửa sổ đến workspace có sẵn trước đó. |
-| `Super + Shift + Page Down` hoặc `Super + Shift + U` hoặc `Super + Ctrl + ↓` hoặc `Super + Ctrl + U` | Chuyển cửa sổ đến workspace có sẵn tiếp theo. |
-| `Super + cuộn lên` hoặc `Super + cuộn xuống` | Duyệt workspace theo hai chiều. Với plugin `workspace-wheel`, giữ Super để xem trước và thả để chọn. |
-| `Vuốt ngang 3 ngón` | Chuyển workspace trên bàn di chuột. |
+| `Super + 1–9` | Switch to workspace 1–9 using the corresponding number key. |
+| `Super + 0` | Switch to workspace 10. |
+| `Super + Alt + 1–9` | Switch to workspace 11–19 using the corresponding number key. |
+| `Super + Alt + 0` | Switch to workspace 20. |
+| `Super + Alt + G` | Enter a workspace number and press Enter to jump to it. Numbers above 20 also work. |
+| `Super + Alt + W` | Rename the current workspace. |
+| `Super + Page Up` | Switch to the previous existing workspace. |
+| `Super + Page Down` or `Super + U` | Switch to the next existing workspace. |
+| `Super + Shift + 1–9` | Move the window to workspace 1–9. |
+| `Super + Shift + Page Up` or `Super + Shift + I` or `Super + Ctrl + ↑` or `Super + Ctrl + I` | Move the window to the previous existing workspace. |
+| `Super + Shift + Page Down` or `Super + Shift + U` or `Super + Ctrl + ↓` or `Super + Ctrl + U` | Move the window to the next existing workspace. |
+| `Super + scroll up` or `Super + scroll down` | Browse workspaces in either direction. With `workspace-wheel`, hold Super to preview and release it to select. |
+| `Three-finger horizontal swipe` | Switch workspaces using the touchpad. |
 
-**Mẹo** Bạn có thể dùng `Super + 0` để đến workspace 10. Cấu hình hiện tại chỉ gán phím chuyển cửa sổ trực tiếp cho các số 1–9.
+Use `Super + 0` to switch to workspace 10. Only workspaces 1–9 have direct number shortcuts for moving windows.
 
-## Màn hình
+## Displays
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Super + Ctrl + ←` hoặc `Super + Ctrl + H` | Chuyển tiêu điểm sang màn hình bên trái. |
-| `Super + Ctrl + J` | Chuyển tiêu điểm sang màn hình bên dưới. |
-| `Super + Ctrl + K` | Chuyển tiêu điểm sang màn hình bên trên. |
-| `Super + Ctrl + →` hoặc `Super + Ctrl + L` | Chuyển tiêu điểm sang màn hình bên phải. |
-| `Super + Ctrl + Shift + ←` hoặc `Super + Ctrl + Shift + H` | Đưa cửa sổ sang màn hình bên trái. |
-| `Super + Ctrl + Shift + ↓` hoặc `Super + Ctrl + Shift + J` | Đưa cửa sổ sang màn hình bên dưới. |
-| `Super + Ctrl + Shift + ↑` hoặc `Super + Ctrl + Shift + K` | Đưa cửa sổ sang màn hình bên trên. |
-| `Super + Ctrl + Shift + →` hoặc `Super + Ctrl + Shift + L` | Đưa cửa sổ sang màn hình bên phải. |
-| `Super + P` | Chuyển sang cấu hình màn hình kế tiếp. |
-| `Super + Shift + P` | Bật hoặc tắt màn hình qua DPMS. |
+| `Super + Ctrl + ←` or `Super + Ctrl + H` | Focus the display to the left. |
+| `Super + Ctrl + J` | Focus the display below. |
+| `Super + Ctrl + K` | Focus the display above. |
+| `Super + Ctrl + →` or `Super + Ctrl + L` | Focus the display to the right. |
+| `Super + Ctrl + Shift + ←` or `Super + Ctrl + Shift + H` | Move the window to the display on the left. |
+| `Super + Ctrl + Shift + ↓` or `Super + Ctrl + Shift + J` | Move the window to the display below. |
+| `Super + Ctrl + Shift + ↑` or `Super + Ctrl + Shift + K` | Move the window to the display above. |
+| `Super + Ctrl + Shift + →` or `Super + Ctrl + Shift + L` | Move the window to the display on the right. |
+| `Super + P` | Cycle to the next display profile. |
+| `Super + Shift + P` | Turn the displays on or off using DPMS. |
 
-## Chụp và quay
+## Screenshots and recording
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `PrtSc` hoặc `Ctrl + PrtSc` | Chụp toàn bộ màn hình đang được chọn. |
-| `Shift + PrtSc` | Chụp toàn màn hình. Phím bổ sung trên máy tham chiếu, chưa có trong mẫu mặc định của repo. |
-| `Alt + PrtSc` | Chụp cửa sổ. |
-| `Ctrl + Shift + PrtSc` | Chụp toàn màn hình rồi mở trình chú thích. |
-| `Super + Shift + S` | Kéo chọn vùng để chụp hoặc chọn quay màn hình, chọn vùng hay toàn màn hình rồi nhấn Start. |
-| `Super + Alt + R` | Bắt đầu hoặc dừng quay màn hình. |
-| `Super + Alt + P` | Bật hoặc tắt bộ đệm Replay. |
-| `Super + Alt + S` | Lưu tối đa 60 giây gần nhất khi Replay đang bật. |
+| `PrtSc` or `Ctrl + PrtSc` | Capture the entire focused display. |
+| `Shift + PrtSc` | Capture the full screen. This extra binding is specific to the reference machine and is absent from the default setup. |
+| `Alt + PrtSc` | Capture the active window. |
+| `Ctrl + Shift + PrtSc` | Capture the full screen and open the annotation editor. |
+| `Super + Shift + S` | Drag to capture a region. To record, choose **Record screen**, select a region or **Full screen**, then press **Start**. |
+| `Super + Alt + R` | Start or stop screen recording. |
+| `Super + Alt + P` | Turn the replay buffer on or off. |
+| `Super + Alt + S` | Save up to the last 60 seconds while the replay buffer is active. |
 
-## Phần cứng
+## Hardware
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `XF86AudioRaiseVolume` | Tăng âm lượng hệ thống 1 bước. |
-| `XF86AudioLowerVolume` | Giảm âm lượng hệ thống 1 bước. |
-| `XF86AudioMute` | Bật hoặc tắt tiếng loa. |
-| `XF86AudioMicMute` | Bật hoặc tắt micrô. |
-| `XF86AudioPlay` | Phát hoặc tạm dừng. |
-| `XF86AudioPause` | Tạm dừng hoặc phát tiếp. |
-| `XF86AudioPrev` | Về bài trước. |
-| `XF86AudioNext` | Sang bài tiếp theo. |
-| `XF86MonBrightnessUp` | Tăng độ sáng 5 bước. |
-| `XF86MonBrightnessDown` | Giảm độ sáng 5 bước. |
-| `XF86WebCam` hoặc `Super + Alt + C` | Bật hoặc tắt camera. |
-| `XF86TouchpadToggle` | Bật hoặc tắt bàn di chuột. |
-| `XF86Calculator` | Mở Spotlight. |
-| `Ctrl + XF86AudioRaiseVolume` | Tăng âm lượng trình phát 3 bước. |
-| `Ctrl + XF86AudioLowerVolume` | Giảm âm lượng trình phát 3 bước. |
+| `XF86AudioRaiseVolume` | Raise the system volume by one step. |
+| `XF86AudioLowerVolume` | Lower the system volume by one step. |
+| `XF86AudioMute` | Mute or unmute the speakers. |
+| `XF86AudioMicMute` | Mute or unmute the microphone. |
+| `XF86AudioPlay` | Play or pause media. |
+| `XF86AudioPause` | Pause or resume playback. |
+| `XF86AudioPrev` | Skip to the previous track. |
+| `XF86AudioNext` | Skip to the next track. |
+| `XF86MonBrightnessUp` | Increase display brightness by five steps. |
+| `XF86MonBrightnessDown` | Decrease display brightness by five steps. |
+| `XF86WebCam` or `Super + Alt + C` | Enable or disable the camera. |
+| `XF86TouchpadToggle` | Enable or disable the touchpad. |
+| `XF86Calculator` | Open Spotlight. |
+| `Ctrl + XF86AudioRaiseVolume` | Raise the media player volume by three steps. |
+| `Ctrl + XF86AudioLowerVolume` | Lower the media player volume by three steps. |
 
-Các tên `XF86` tương ứng với phím chức năng có biểu tượng trên bàn phím. Một số máy cần giữ thêm `Fn`.
+The `XF86` names refer to the keys marked with hardware or media icons. On some keyboards, hold `Fn` to use them.
 
 ## Ghostty
 
-| Phím hoặc thao tác | Chức năng |
+| Shortcut or gesture | Action |
 |---|---|
-| `Ctrl + Shift + N` | Mở cửa sổ mới. |
-| `Ctrl + Shift + T` | Mở tab mới. |
-| `Ctrl + Plus` | Tăng cỡ chữ. |
-| `Ctrl + Minus` | Giảm cỡ chữ. |
-| `Ctrl + 0` | Khôi phục cỡ chữ mặc định. |
-| `Ctrl + C` | Sao chép khi có văn bản được chọn. Khi không có vùng chọn, tổ hợp được chuyển đến terminal. |
-| `Ctrl + V` | Dán nội dung bảng nhớ tạm. |
+| `Ctrl + Shift + N` | Open a new window. |
+| `Ctrl + Shift + T` | Open a new tab. |
+| `Ctrl + Plus` | Increase the font size. |
+| `Ctrl + Minus` | Decrease the font size. |
+| `Ctrl + 0` | Reset the font size. |
+| `Ctrl + C` | Copy selected text. If nothing is selected, Ghostty passes the keystroke to the terminal. |
+| `Ctrl + V` | Paste from the clipboard. |
 
-## Kiểm tra trên máy
+## Check your bindings
 
-Chạy `hyprctl binds` để xem các phím Hyprland đã nạp và `hyprctl plugin list` để xem plugin đang chạy. Các tổ hợp của plugin có thể không xuất hiện trong bảng phím của Hyprland.
+Run `hyprctl binds` to list the bindings Hyprland has loaded and `hyprctl plugin list` to see active plugins. Plugin shortcuts may be missing from the Hyprland list.
 
-Hyprland nạp [phím DMS](templates/hypr-dms/binds.lua), sau đó áp dụng [phím của hệ thống](dotfiles/hypr/dot-config/hypr/user/binds.lua) và cuối cùng là tùy chỉnh của từng tài khoản trong `~/.config/hypr/dms/binds-user.lua`. Xem thêm [cấu hình Ghostty](dotfiles/ghostty/dot-config/ghostty/config).
+Hyprland loads the [DMS defaults](templates/hypr-dms/binds.lua) first, then the [system bindings](dotfiles/hypr/dot-config/hypr/user/binds.lua) and finally the per-user overrides in `~/.config/hypr/dms/binds-user.lua`. Ghostty uses its own [configuration file](dotfiles/ghostty/dot-config/ghostty/config).

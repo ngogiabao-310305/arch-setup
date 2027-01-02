@@ -92,25 +92,7 @@ Keyboard navigation in the power menu, launcher, clipboard, notifications and ot
 - Each minimized window gets its own temporary workspace. With the DMS overlay above, selecting the window in the Dock returns it to its original workspace. The regular scratchpad stays separate.
 - Run `fcitx5-configtool` to configure the optional Bamboo input method. The repository is written in English.
 
-| Shortcut | Action |
-| --- | --- |
-| `Super + Ctrl` | App launcher on release, with the workspace wheel plugin |
-| `Super + Space` | Switch between Bamboo and US English across applications and remember the choice after login |
-| `Alt + Space` | Open the Spotlight bar |
-| `Super + scroll` / three-finger horizontal swipe | Browse workspaces |
-| `Ctrl + Shift + scroll` | Zoom the window under the pointer |
-| `Super + 1–9` / `Super + 0` | Jump to workspace 1–9 or 10 |
-| `Super + Alt + 1–9` / `Super + Alt + 0` | Jump to workspace 11–19 or 20 |
-| `Super + Alt + G` | Jump to a workspace by number |
-| `Super + /` | Keybinding reference |
-| `Super + ,` | DMS settings |
-| `Super + E` | Dolphin |
-| `Super + T` | Ghostty |
-| `Super + L` | Lock the session |
-| `Prt Sc` | Capture the focused display immediately |
-| `Super + Shift + S` | Drag to capture immediately, or choose **Record screen**, select an area or **Full screen**, then press **Start** |
-| `Super + Alt + R` | Toggle screen recording |
-| `Super + Alt + P` / `Super + Alt + S` | Toggle replay and save the recent clip |
+See the [shortcut reference](KEYBINDINGS.md) for keyboard shortcuts, mouse controls and touchpad gestures.
 
 For a large screenshot on a touchpad, tap twice and drag on the second tap. Lift and quickly reposition your finger to keep dragging. A selection one pixel wide or high cancels the capture and leaves the clipboard unchanged.
 
