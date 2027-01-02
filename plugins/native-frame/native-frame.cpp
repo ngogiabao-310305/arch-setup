@@ -1,4 +1,6 @@
 #include <charconv>
+#include <hyprland/src/desktop/view/window/WindowGroupMembership.hpp>
+#include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -19,9 +21,13 @@ UP<SEventLoopDoLaterLock> pending;
 // Coalesce changes per window and cancel pending work on close or unload.
 struct PendingSync {
     UP<SEventLoopDoLaterLock> sync, frame;
+    // Keep the same client frame when a tiled browser is floated by the user.
+    // Dialogs and PiP windows that start floating keep their native decoration.
+    bool wasTiled = false;
 };
 std::map<void*, PendingSync> syncs;
-CHyprSignalListener resized, floated;
+CHyprSignalListener resized, floated, dragEnded;
+UP<SEventLoopDoLaterLock> groupRefresh;
 
 void syncMaximized(PHLWINDOW window) {
     if (!window || !window->mapped()) return;
@@ -46,7 +52,9 @@ void syncMaximized(PHLWINDOW window) {
         if (!role) return;
         auto xdg = role->m_xdgSurface.lock();
         if (!xdg || !xdg->m_toplevel) return;
-        if (w->metadata().appID() != "brave-browser" || w->isFloating() ||
+        auto& state = syncs.at(w.get());
+        if (!w->isFloating()) state.wasTiled = true;
+        if (w->metadata().appID() != "brave-browser" || !state.wasTiled ||
             mode == Fullscreen::FSMODE_FULLSCREEN) {
             xdg->m_toplevel->setMaximized(maximized);
             return;
@@ -54,13 +62,33 @@ void syncMaximized(PHLWINDOW window) {
         // Brave needs a state transition to complete a native button click.
         // Reapply its borderless frame after the normal configure is sent.
         xdg->m_toplevel->setMaximized(false);
-        syncs[w.get()].frame = g_pEventLoopManager->doLaterLock([weak, owner = xdg->m_self] {
+        state.frame = g_pEventLoopManager->doLaterLock([weak, owner = xdg->m_self] {
             auto win = weak.lock();
             auto shell = owner.lock();
-            if (!win || !win->mapped() || !shell || !shell->m_toplevel || win->isFloating()) return;
+            if (!win || !win->mapped() || !shell || !shell->m_toplevel) return;
             if (Fullscreen::controller()->getFullscreenModes(win).client != Fullscreen::FSMODE_FULLSCREEN)
                 shell->m_toplevel->setMaximized(true);
         });
+    });
+}
+
+// Dropping a temporarily floating tile into a group can skip the floating
+// event. Wait for the group target to settle before restoring Brave's frame.
+void refreshGroupedFrames() {
+    groupRefresh = g_pEventLoopManager->doLaterLock([] {
+        for (auto& w : Desktop::windowState()->windows()) {
+            if (!w || !w->mapped() || w->metadata().appID() != "brave-browser" ||
+                !w->grouping().group() || w->isFloating() || !w->backend().valid() ||
+                w->backend().isX11() || Fullscreen::controller()->getFullscreenModes(w).client == Fullscreen::FSMODE_FULLSCREEN)
+                continue;
+            auto surface = w->backend().surface();
+            if (!surface) continue;
+            auto role = Hyprutils::Memory::dynamicPointerCast<CXDGSurfaceRole>(surface->m_role);
+            if (!role) continue;
+            auto shell = role->m_xdgSurface.lock();
+            if (shell && shell->m_toplevel)
+                shell->m_toplevel->setMaximized(true);
+        }
     });
 }
 
@@ -130,6 +158,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("Hyprland version mismatch");
     opened = Event::bus()->m_events.window.openLate.listen([](PHLWINDOW w) { watch(w); });
     resized = Event::bus()->m_events.window.fullscreen.listen(syncMaximized);
+    dragEnded = g_layoutManager->dragController()->m_events.ended.listen(refreshGroupedFrames);
     floated = Event::bus()->m_events.window.floating.listen(syncMaximized);
     closed = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) { syncs.erase(w.get()); requests.erase(w.get()); });
     activated = Event::bus()->m_events.window.active.listen([](PHLWINDOW w, Desktop::eFocusReason) { scheduleRestore(w); });
@@ -139,6 +168,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (w->m_workspace == ws && !returnAddress(w).empty()) { scheduleRestore(w); break; }
     });
     for (auto& w : Desktop::windowState()->windows()) { watch(w); scheduleRestore(w); }
-    return {"window-minimize", "Minimize windows and sync Chromium maximize state", "Local", "3"};
+    return {"window-minimize", "Minimize windows and sync Chromium maximize state", "Local", "5"};
 }
-APICALL EXPORT void PLUGIN_EXIT() { floated.reset(); resized.reset(); syncs.clear(); pending.reset(); specialOpened.reset(); activated.reset(); opened.reset(); closed.reset(); requests.clear(); }
+APICALL EXPORT void PLUGIN_EXIT() { dragEnded.reset(); groupRefresh.reset(); floated.reset(); resized.reset(); syncs.clear(); pending.reset(); specialOpened.reset(); activated.reset(); opened.reset(); closed.reset(); requests.clear(); }
