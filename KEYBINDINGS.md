@@ -115,6 +115,12 @@ Use `Super + 0` to switch to workspace 10. Only workspaces 1–9 have direct num
 
 ## Displays
 
+> **Multiple displays required for directional shortcuts.** These shortcuts move focus or a window between physical displays. They only work when another active display is arranged in the chosen direction.
+>
+> For example, with an external monitor to the right of your laptop, press `Super + Ctrl + Shift + →` to move the active window to that monitor. Press `Super + Ctrl + Shift + ←` to bring it back.
+>
+> **Using one screen?** Press `Super + Shift + Page Up` or `Super + Shift + Page Down` to move the window between [workspaces](#workspaces) on that screen.
+
 | Shortcut or gesture | Action |
 |---|---|
 | `Super + Ctrl + ←` or `Super + Ctrl + H` | Focus the display to the left. |
@@ -125,7 +131,7 @@ Use `Super + 0` to switch to workspace 10. Only workspaces 1–9 have direct num
 | `Super + Ctrl + Shift + ↓` or `Super + Ctrl + Shift + J` | Move the window to the display below. |
 | `Super + Ctrl + Shift + ↑` or `Super + Ctrl + Shift + K` | Move the window to the display above. |
 | `Super + Ctrl + Shift + →` or `Super + Ctrl + Shift + L` | Move the window to the display on the right. |
-| `Super + P` | Cycle to the next display profile. |
+| `Super + P` | Cycle through saved DMS display profiles. Requires manual profile selection and at least one saved profile. |
 | `Super + Shift + P` | Turn the displays on or off using DPMS. |
 
 ## Screenshots and recording
