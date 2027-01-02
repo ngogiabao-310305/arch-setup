@@ -1,23 +1,5 @@
--- =============================================================================
--- =============================================================================
-
-local floating = {
-    "^(pavucontrol)$",
-    "^(org\\.pulseaudio\\.pavucontrol)$",
-    "^(blueman-manager)$",
-    "^(nm-connection-editor)$",
-    "^(org\\.kde\\.ark)$",
-    "^(com\\.gabm\\.satty)$",
-    "^(org\\.fcitx\\..*)$",
-    "^(fcitx5-config-qt)$",
-    "^(xdg-desktop-portal-gtk)$",
-    "^(org\\.kde\\.kdeconnect.*)$",
-    "^(com\\.github\\.jeromerobert\\.pdfarranger)$",
-}
-for i, class in ipairs(floating) do
-    hl.window_rule({ name = "float-" .. i, match = { class = class }, float = true, center = true })
-end
-
+-- Let Hyprland handle normal windows, transients and fixed-size dialogs.
+-- Keep these cross-application rules for picture-in-picture and file dialogs.
 hl.window_rule({
     name  = "pip",
     match = { title = "^(Picture.in.[Pp]icture)$" },
@@ -31,8 +13,6 @@ hl.window_rule({
     float = true,
     center = true,
 })
-
-hl.window_rule({ name = "tor", match = { class = "^(Tor Browser)$" }, float = true })
 
 -- Rebuild the window plugins when Hyprland's ABI changes.
 local native_frame = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/native-frame-current.so"

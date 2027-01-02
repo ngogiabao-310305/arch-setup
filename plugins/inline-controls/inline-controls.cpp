@@ -77,7 +77,7 @@ uint32_t grabbed = 0;
 CBox area(PHLWINDOW w) {
     auto b = w->getWindowMainSurfaceBox();
     const double width = std::min(WIDTH, std::max(0., b.width - 4.));
-    double y = w->metadata().appID() == "com.mitchellh.ghostty" ? 9. : 6.;
+    constexpr double y = 6.;
     return {b.x + b.width - width - 2, b.y + y, width, H};
 }
 struct Target {
@@ -153,7 +153,6 @@ void handleButton(const IPointer::SButtonEvent &e, Event::SCallbackInfo &info) {
 class Controls final : public IHyprWindowDecoration {
     SP<Render::ITexture> tex;
     int lastWidth = 0, lastHeight = 0, lastHover = -1;
-    bool firefox = false, ghostty = false;
     void paint(int width, int height, int hovered) {
         auto surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
         auto cr = cairo_create(surface);
@@ -161,7 +160,7 @@ class Controls final : public IHyprWindowDecoration {
         auto color = [&](unsigned c) {
             cairo_set_source_rgb(cr, ((c >> 16) & 255) / 255., ((c >> 8) & 255) / 255., (c & 255) / 255.);
         };
-        color(firefox ? 0xaadeff : ghostty ? 0x24242b : 0xdff2fd);
+        color(0x24242b);
         constexpr double r = 11;
         cairo_arc(cr, r, r, r, M_PI, 1.5 * M_PI);
         cairo_arc(cr, WIDTH - r, r, r, 1.5 * M_PI, 2 * M_PI);
@@ -176,11 +175,11 @@ class Controls final : public IHyprWindowDecoration {
             cairo_save(cr);
             cairo_translate(cr, WIDTH * (i + .5) / 3, H / 2);
             if (i == hovered) {
-                color(i == 2 ? 0xd04752 : ghostty ? 0x51525d : 0x9dc9ef);
+                color(i == 2 ? 0xd04752 : 0x51525d);
                 cairo_arc(cr, 0, 0, 9, 0, 2 * M_PI);
                 cairo_fill(cr);
             }
-            color(ghostty || (i == 2 && i == hovered) ? 0xe9edf7 : 0x263440);
+            color(0xe9edf7);
             if (i == 0) {
                 cairo_move_to(cr, -5, -2.5);
                 cairo_line_to(cr, 0, 2.5);
@@ -209,10 +208,7 @@ class Controls final : public IHyprWindowDecoration {
     }
 
   public:
-    explicit Controls(PHLWINDOW w) : IHyprWindowDecoration(w) {
-        firefox = w->metadata().appID() == "org.mozilla.firefox";
-        ghostty = w->metadata().appID() == "com.mitchellh.ghostty";
-    }
+    explicit Controls(PHLWINDOW w) : IHyprWindowDecoration(w) {}
     SDecorationPositioningInfo getPositioningInfo() override { return {}; }
     void onPositioningReply(const SDecorationPositioningReply &) override {}
     eDecorationType getDecorationType() override { return DECORATION_CUSTOM; }
@@ -298,7 +294,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE h) {
     button = mouse.button.listen(handleButton);
     for (auto &w : Desktop::windowState()->windows())
         watch(w);
-    return {"inline-controls", "Controls for clipped window headers", "Local", "1"};
+    return {"inline-controls", "Controls for clipped window headers", "Local", "2"};
 }
 APICALL EXPORT void PLUGIN_EXIT() {
     motion.reset();
