@@ -1744,54 +1744,73 @@ index 2d6682a..4a24852 100644
      }
  }
 diff --git clean/Modules/DDash/MediaPlayerTab.qml work/Modules/DDash/MediaPlayerTab.qml
-index 3c2a949..08b0244 100644
 --- a/Modules/DDash/MediaPlayerTab.qml
 +++ b/Modules/DDash/MediaPlayerTab.qml
-@@ -47,9 +47,25 @@ Item {
-         const id = activePlayer.identity.toLowerCase();
-         return id.includes("chrome") || id.includes("chromium");
-     }
+@@ -41,15 +41,34 @@
+     readonly property Item focusTarget: mediaChrome.item?.focusTarget ?? null
+     readonly property Item previousFocusTarget: mediaChrome.item?.previousFocusTarget ?? null
+ 
+-    readonly property bool __isChromeBrowser: {
+-        if (!activePlayer?.identity)
+-            return false;
+-        const id = activePlayer.identity.toLowerCase();
+-        return id.includes("chrome") || id.includes("chromium");
+-    }
 -    readonly property bool volumeAvailable: !!((activePlayer && activePlayer.volumeSupported && !__isChromeBrowser) || (AudioService.sink && AudioService.sink.audio))
 -    readonly property bool usePlayerVolume: activePlayer && activePlayer.volumeSupported && !__isChromeBrowser
 -    readonly property real reportedVolume: usePlayerVolume ? activePlayer.volume : AudioService.getNodeVolume(AudioService.sink)
-+    readonly property bool isBravePlayer: activePlayer?.identity?.toLowerCase() === "brave" ||
-+        /^org\.mpris\.MediaPlayer2\.brave(?:\.|$)/.test(activePlayer?.dbusName ?? "")
-+    // Brave exposes MPRIS Volume but ignores writes. Control its playback streams instead.
-+    readonly property var braveStreams: isBravePlayer ? AudioService.pipewireNodes.filter(node => {
-+        if (!node?.audio || !node.isSink || !node.isStream)
-+            return false;
-+        const props = node.properties ?? {};
-+        const binary = (props["application.process.binary"] ?? "").toLowerCase();
-+        const app = (props["application.name"] ?? "").toLowerCase();
-+        return binary === "brave" || binary === "brave-browser" || app === "brave";
-+    }) : []
-+    readonly property bool useMprisVolume: !!activePlayer?.volumeSupported && !__isChromeBrowser && !isBravePlayer
-+    readonly property bool usePlayerVolume: isBravePlayer || useMprisVolume
-+    readonly property bool volumeAvailable: isBravePlayer ? braveStreams.length > 0 : (useMprisVolume || !!AudioService.sink?.audio)
++    // Match exact desktop, bus or application identifiers. A playback
++    // stream can live in a different process from its MPRIS controller.
++    function streamsForPlayer(player, nodes) {
++        if (!player)
++            return [];
++        const normalize = value => String(value ?? "").trim().toLowerCase().replace(/\.desktop$/, "");
++        const bus = normalize(player.dbusName).replace(/^org\.mpris\.mediaplayer2\./, "").replace(/\.(?:instance|pid)?_?\d+$/, "");
++        const ids = [normalize(player.desktopEntry), normalize(player.identity), bus].filter(id => id.length > 0);
++        return nodes.filter(node => {
++            if (!node?.audio || !node.isSink || !node.isStream)
++                return false;
++            const props = node.properties ?? {};
++            return ["application.id", "application.process.binary", "application.name"].some(key => ids.includes(normalize(props[key])));
++        });
++    }
++
++    readonly property var playerStreams: streamsForPlayer(activePlayer, AudioService.pipewireNodes)
++    readonly property bool useMprisVolume: !playerStreams.length && !!activePlayer?.volumeSupported
++    readonly property bool usePlayerVolume: playerStreams.length > 0 || useMprisVolume
++    // Never redirect an active player's slider to the entire desktop.
++    readonly property bool volumeAvailable: usePlayerVolume || (!activePlayer && !!AudioService.sink?.audio)
 +    readonly property real reportedVolume: {
-+        if (isBravePlayer)
-+            return Math.max(0, ...braveStreams.map(node => node.audio.muted ? 0 : AudioService.outputPercent(node.audio.volume) / 100));
-+        return useMprisVolume ? activePlayer.volume : AudioService.sinkVolumePercent / 100;
++        if (playerStreams.length)
++            return Math.max(0, ...playerStreams.map(node => node.audio.muted ? 0 : AudioService.outputPercent(node.audio.volume) / 100));
++        if (useMprisVolume)
++            return activePlayer.volume;
++        return activePlayer ? 0 : AudioService.sinkVolumePercent / 100;
 +    }
      readonly property real currentVolume: pendingVolume >= 0 ? pendingVolume : reportedVolume
      readonly property real maxVolumePercent: usePlayerVolume ? 100 : AudioService.sinkMaxVolume
  
-@@ -62,7 +78,7 @@ Item {
+@@ -62,8 +81,11 @@
              clearPendingVolume();
      }
  
 -    onUsePlayerVolumeChanged: clearPendingVolume()
+-    onActivePlayerChanged: clearPendingVolume()
 +    onUseMprisVolumeChanged: clearPendingVolume()
-     onActivePlayerChanged: clearPendingVolume()
++    onActivePlayerChanged: {
++        previousVolume = 0;
++        clearPendingVolume();
++    }
  
      implicitWidth: DashMetrics.contentWidthFor(SettingsData.showWeekNumber, DashMetrics.panelColumnsFor(entryId))
-@@ -223,18 +239,19 @@ Item {
+     implicitHeight: mediaChrome.item?.implicitHeight ?? DashMetrics.tabMinHeight
+@@ -223,18 +245,19 @@
              return;
          const clamped = Math.min(maxVolumePercent / 100, Math.max(0, ratio));
          SessionData.suppressOSDTemporarily();
 -        if (usePlayerVolume) {
-+        if (isBravePlayer) {
-+            for (const node of braveStreams) {
++        if (playerStreams.length) {
++            for (const node of playerStreams) {
 +                AudioService.writeOutputLevel(node.audio, clamped * 100, true);
 +            }
 +            return;
@@ -1812,15 +1831,15 @@ index 3c2a949..08b0244 100644
      }
  
      function adjustVolume(step) {
-@@ -244,9 +261,16 @@ Item {
+@@ -244,9 +267,16 @@
      function toggleMute() {
          if (!volumeAvailable)
              return;
 -        if (!usePlayerVolume) {
-+        if (isBravePlayer) {
++        if (playerStreams.length) {
 +            SessionData.suppressOSDTemporarily();
-+            const mute = braveStreams.some(node => !node.audio.muted);
-+            for (const node of braveStreams)
++            const mute = playerStreams.some(node => !node.audio.muted);
++            for (const node of playerStreams)
 +                node.audio.muted = mute;
 +            return;
 +        }
