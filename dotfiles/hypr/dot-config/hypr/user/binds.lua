@@ -85,3 +85,18 @@ hl.bind("SUPER + Escape", function()
         hl.dispatch(hl.dsp.focus({ workspace = "emptym" }))
     end
 end, { description = "Show the desktop" })
+
+-- Only windows explicitly floated with this shortcut get modifier-free drags.
+local drag_plugin = os.getenv("HOME") .. "/.local/lib/hypr-window-controls/float-drag.so"
+local drag_file = io.open(drag_plugin, "rb")
+if drag_file then
+    drag_file:close()
+    pcall(hl.plugin.load, drag_plugin)
+end
+local function toggle_float_drag()
+    hl.dispatch(hl.dsp.window.float({ action = "toggle" }))
+    if hl.plugin.float_drag and hl.plugin.float_drag.enable then
+        hl.plugin.float_drag.enable()
+    end
+end
+rebind("SUPER + SHIFT + T", toggle_float_drag, { description = "Toggle floating mode with left-drag to move and right-drag to resize" })

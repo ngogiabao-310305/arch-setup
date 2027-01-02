@@ -69,7 +69,7 @@ This guide covers the 156 keyboard and mouse bindings registered by Hyprland on 
 | `Super + F` | Maximize or restore the window. |
 | `Super + Ctrl + F` | Maximize the window. Pressing again leaves it maximized. |
 | `Super + Shift + F` | Toggle fullscreen mode. |
-| `Super + Shift + T` | Switch between floating and tiled modes. |
+| `Super + Shift + T` | Float the active window and enable the mouse controls below. Press again to tile it and stop modifier-free dragging. |
 | `Super + W` | Group or ungroup windows. |
 | `Super + Shift + W` | Open the window rules editor. |
 | `Super + R` | Switch between horizontal and vertical splits. |
@@ -79,9 +79,19 @@ This guide covers the 156 keyboard and mouse bindings registered by Hyprland on 
 | `Super + =` | Increase the width by 100 px. Hold to repeat. |
 | `Super + Shift + -` | Decrease the height by 100 px. Hold to repeat. |
 | `Super + Shift + =` | Increase the height by 100 px. Hold to repeat. |
-| `Super + left-drag` | Move the window. |
-| `Super + right-drag` | Resize the window. |
+| `Left-drag` | Move the focused window after floating it with `Super + Shift + T`. Release all keys before dragging. |
+| `Right-drag` | Resize that same floating window without holding Super. |
+| `Super + left-drag` | Move a tiled or floating window. |
+| `Super + right-drag` | Resize a tiled or floating window. |
 | `Ctrl + Shift + scroll` | With `window-wheel-zoom`, scroll up to enlarge the tile under the pointer or down to shrink it. Release either key at or above halfway to maximize the window, or below halfway to restore its original size. |
+
+### When to hold Super
+
+Press **Super + Shift + T**, release the keys, then drag inside the focused window. A plain click or right-click still goes to the app. Dragging at least 5 px moves or resizes the window. Hold **Shift** before dragging to let the app handle the drag instead. The app may assign its own meaning to Shift.
+
+Press **Super + Shift + T** again to return to tiling. Hold **Super** to move or resize tiled windows and dialogs that opened floating automatically. Exit fullscreen or maximized mode before using modifier-free dragging.
+
+These controls require the `float-drag` plugin. If it is unavailable, use the Super shortcuts. After a Hyprland upgrade, run `bash scripts/build-float-drag.sh` from the repository and sign in again.
 
 ## Workspaces
 

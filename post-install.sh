@@ -263,6 +263,8 @@ run bash "$REPO_DIR/scripts/build-native-frame.sh" ||
     warn "Could not build the window controls. Run bash scripts/build-native-frame.sh to retry."
 run bash "$REPO_DIR/scripts/build-window-wheel-zoom.sh" ||
     warn "Window zoom plugin could not be built. Ctrl + Shift + scroll will be unavailable."
+run bash "$REPO_DIR/scripts/build-float-drag.sh" ||
+    warn "Could not build float-drag. Hold Super while dragging to move or resize."
 
 for v in gtk-3.0 gtk-4.0; do
     ini="$HOME/.config/$v/settings.ini"

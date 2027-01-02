@@ -65,7 +65,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 build=$scratch/build
 mkdir "$build"
-for plugin in workspace-wheel native-frame window-wheel-zoom; do
+for plugin in workspace-wheel native-frame window-wheel-zoom float-drag; do
     HOME=$build bash "scripts/build-$plugin.sh"
 done
 ARCH_SETUP_STAGE_ONLY=1 XDG_DATA_HOME=$build/.local/share XDG_CONFIG_HOME=$build/.config \
