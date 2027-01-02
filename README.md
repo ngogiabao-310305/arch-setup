@@ -76,7 +76,7 @@ Firmware storage may be full even when the FAT32 ESP has free space. On the refe
 Keyboard navigation in the power menu, launcher, clipboard, notifications and other lists keeps the row background consistent. The selected row uses an outline that follows the theme’s border color. The launcher and dropdowns use their own frame colors. Active settings and warning colors remain visible.
 
 - Select **Hyprland** in the login screen. Select **Plasma** to troubleshoot a broken Hyprland configuration.
-- The desktop setup installs Firefox, Haruna and Super Productivity from Flathub for your user account. Brave remains the default browser for web links.
+- The desktop setup installs Firefox, Haruna and Super Productivity from Flathub for your user account. New accounts use Brave for web links unless a browser is already selected.
 - Double-click a local image in Dolphin to open it in **Gwenview**. Use **Space** and **Backspace** to move through the folder. Videos open in **Haruna**, which builds a playlist from the other videos in the same folder.
 - The volume keys adjust the active speakers or headphones in one-percentage-point steps. New DMS configurations use the same step for scrolling. For an existing configuration, set **Volume step** to **1** in the DMS media player settings.
 - Open **Cursor Color** from the app launcher to preview and choose the Bibata Modern fill and outline colors. After the first color change, select **Bibata-Modern-Custom** under **Wallpaper & colors → Cursor → Theme** in DMS. Each later change updates that same theme. Some running apps may need to be reopened to pick up the new colors.
@@ -99,6 +99,8 @@ For a large screenshot on a touchpad, tap twice and drag on the second tap. Lift
 For a region recording, the border sits outside the video. Red means recording and amber means paused. Choose **Capture** before starting to switch back to screenshots.
 
 ## Maintain the system
+
+The Paru cleaner keeps the two latest package builds. It only removes untracked source downloads that match a remote entry and a strong checksum in the committed `.SRCINFO`. Run `~/.local/bin/clean-paru-cache --dry-run` to preview cleanup.
 
 Fresh installs schedule Pacman cache cleanup for Tuesday at midnight local time, after Monday updates. The timer keeps the two most recent versions of each package. Systemd can delay the run by up to an hour and catches up after a missed run. Check the next run with `systemctl list-timers paccache.timer`.
 

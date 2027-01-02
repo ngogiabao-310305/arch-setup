@@ -455,17 +455,17 @@ index efca625..0a4f276 100644
      }
  
 +    LocalTextColorBindings {}
-+    DolphinThemeSync {}
++    DesktopPaletteSync {}
 +
 +
      Variants {
          model: ShellLayout.realScreens
  
-diff --git work/DolphinThemeSync.qml work/DolphinThemeSync.qml
+diff --git work/DesktopPaletteSync.qml work/DesktopPaletteSync.qml
 new file mode 100644
 index 0000000..0684251
 --- /dev/null
-+++ b/DolphinThemeSync.qml
++++ b/DesktopPaletteSync.qml
 @@ -0,0 +1,23 @@
 +import QtQuick
 +import Quickshell
@@ -3686,7 +3686,7 @@ index 0000000..f22b5c5
 +from PySide6.QtGui import QColor, QPalette
 +
 +theme = json.loads(sys.argv[1])
-+config = Path.home() / ".config"
++config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 +
 +def save(path, data):
 +    path.parent.mkdir(parents=True, exist_ok=True)
@@ -3762,15 +3762,15 @@ index 0000000..f22b5c5
 +kde["Icons"]["Theme"] = "breeze"
 +save_ini(kdepath, kde)
 +
-+# Dolphin's KDE color scheme manager can choose its own palette on Hyprland.
-+# Provide a native scheme with a stable ID so it follows the generated DMS colors.
++# Export one native palette for all KDE applications on Hyprland.
++# Applications that select the DMS scheme follow subsequent theme changes.
 +data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-+dolphin_scheme = configparser.ConfigParser(interpolation=None)
-+dolphin_scheme.optionxform = str
-+dolphin_scheme["General"] = {"Name": "DMS Dolphin"}
++desktop_scheme = configparser.ConfigParser(interpolation=None)
++desktop_scheme.optionxform = str
++desktop_scheme["General"] = {"Name": "DMS"}
 +for section in kde.sections():
 +    if section.startswith("Colors:") or section.startswith("ColorEffects:"):
-+        dolphin_scheme[section] = dict(kde[section])
++        desktop_scheme[section] = dict(kde[section])
 +def tinted(base_key, accent_amount):
 +    base, accent = color(base_key), color("primary")
 +    channels = (
@@ -3787,11 +3787,11 @@ index 0000000..f22b5c5
 +    ("Header", "surfaceContainerHigh", header_tint),
 +    ("Button", "surfaceContainerHigh", panel_tint),
 +]:
-+    dolphin_scheme["Colors:" + section]["BackgroundNormal"] = tinted(base, amount)
-+    dolphin_scheme["Colors:" + section]["BackgroundAlternate"] = tinted(base, amount + 0.035)
++    desktop_scheme["Colors:" + section]["BackgroundNormal"] = tinted(base, amount)
++    desktop_scheme["Colors:" + section]["BackgroundAlternate"] = tinted(base, amount + 0.035)
 +
-+dolphin_scheme["Colors:Header][Inactive"] = dict(dolphin_scheme["Colors:Header"])
-+save_ini(data_home / "color-schemes/DMSDolphin.colors", dolphin_scheme)
++desktop_scheme["Colors:Header][Inactive"] = dict(desktop_scheme["Colors:Header"])
++save_ini(data_home / "color-schemes/DMS.colors", desktop_scheme)
 diff --git clean/translations/poexports/vi.json work/translations/poexports/vi.json
 index 3eede1b..ab6240c 100644
 --- a/translations/poexports/vi.json

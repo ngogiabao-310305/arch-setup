@@ -21,25 +21,50 @@ for repo in "${XDG_CACHE_HOME:-$HOME/.cache}"/paru/clone/*; do
         paccache -d -k2 -c "$repo"
     fi
     compgen -G "$repo/*.pkg.tar.zst" >/dev/null || continue
-    case ${repo##*/} in
-        brave-bin) pattern='brave-bin-*-x86_64.zip' ;;
-        postman-bin) pattern='postman-*-linux-x86_64.tar.gz' ;;
-        visual-studio-code-bin) pattern='code_*_amd64.deb' ;;
-        onlyoffice-bin) pattern='onlyoffice-desktopeditors-x86_64-*.deb' ;;
-        wps-office) pattern='wps-office-*_amd64.deb' ;;
-        zalo-for-linux-bin) pattern='Zalo-*ZaDark-*-x86_64.AppImage' ;;
-        ocrmypdf) pattern='ocrmypdf-*.tar.gz' ;;
-        bibata-cursor-theme-bin) pattern='bibata-cursor-theme-*.tar.xz' ;;
-        topgrade) pattern='topgrade-*.tar.gz' ;;
-        *) continue ;;
-    esac
-    git -C "$repo" ls-files -z --others -- "$pattern" |
-    while IFS= read -r -d '' file; do
-        [[ "$file" != */* && -f "$repo/$file" && ! -L "$repo/$file" ]] || continue
-        if [[ "$mode" == -r ]]; then
-            unlink -- "$repo/$file"
-        else
-            du -h -- "$repo/$file"
-        fi
-    done
+    # Never evaluate PKGBUILD or delete a local file based on its extension alone.
+    python3 - "$repo" "$mode" <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+repo = Path(sys.argv[1])
+def git(*args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, check=True).stdout
+
+if not git("ls-files", "--", ".SRCINFO"):
+    sys.exit()
+metadata = {}
+for line in git("show", "HEAD:.SRCINFO").decode().splitlines():
+    key, sep, value = line.strip().partition(" = ")
+    if sep:
+        metadata.setdefault(key, []).append(value)
+untracked = set(git("ls-files", "-z", "--others").split(b"\0"))
+for key, sources in metadata.items():
+    if key != "source" and not key.startswith("source_"):
+        continue
+    suffix = key[len("source"):]
+    for index, source in enumerate(sources):
+        alias, _, url = source.rpartition("::")
+        if not url.startswith(("https://", "http://")):
+            continue
+        name = alias or urlsplit(url).path.rsplit("/", 1)[-1]
+        path = repo / name
+        if not name or "/" in name or os.fsencode(name) not in untracked or path.is_symlink() or not path.is_file():
+            continue
+        for algorithm in ("sha256", "sha512", "b2"):
+            hashes = metadata.get(algorithm + "sums" + suffix, [])
+            if len(hashes) != len(sources) or hashes[index] == "SKIP":
+                continue
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "blake2b" if algorithm == "b2" else algorithm)
+            if digest.hexdigest() == hashes[index].lower():
+                if sys.argv[2] == "-r":
+                    path.unlink()
+                else:
+                    print(path.stat().st_size, path)
+            break
+PY
 done

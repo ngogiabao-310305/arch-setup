@@ -10,9 +10,9 @@ local function rebind(key, action, opts)
 end
 
 rebind("SUPER + space", hl.dsp.exec_cmd(scripts .. "toggle-input"), { description = "Switch between Bamboo and US English" })
-rebind("SUPER + E", hl.dsp.exec_cmd("dolphin"))
-rebind("SUPER + B", hl.dsp.exec_cmd("brave"))
-rebind("SUPER + C", hl.dsp.exec_cmd("code"))                      -- VS Code
+rebind("SUPER + E", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/desktop-launch files"))
+rebind("SUPER + B", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/desktop-launch browser"))
+rebind("SUPER + C", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/desktop-launch editor"))
 rebind("SUPER + I", hl.dsp.exec_cmd("dms ipc call settings focusOrToggle"))
 rebind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("dms ipc call processlist focusOrToggle"))
 

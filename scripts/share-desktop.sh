@@ -22,7 +22,6 @@ prepare() {
     local config=$out/defaults/.config
     mkdir -p "$config"/{hypr/dms,dms,fcitx5}
     cp templates/hypr-dms/*.lua "$config/hypr/dms/"
-    sed -i 's/{{TERMINAL_COMMAND}}/ghostty/g' "$config/hypr/dms/binds.lua"
     cp templates/dms-settings.json "$config/dms/settings.json"
     cp templates/dms-plugin-settings.json "$config/dms/plugin_settings.json"
     cp templates/fcitx5-config "$config/fcitx5/config"

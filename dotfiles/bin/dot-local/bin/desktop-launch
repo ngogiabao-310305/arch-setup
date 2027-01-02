@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""Resolve desktop defaults at launch time, including Flatpak desktop entries."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from gi.repository import Gio, GioUnix, GLib
+
+config = Path(GLib.get_user_config_dir())
+roles = {"browser": "x-scheme-handler/https", "files": "inode/directory", "editor": "text/plain"}
+
+
+def terminal(args):
+    # Prefer the XDG launcher, which understands each terminal's argument syntax.
+    launcher = shutil.which("xdg-terminal-exec")
+    if launcher:
+        os.execv(launcher, [launcher, *args])
+    # Compatibility for older installations without xdg-terminal-exec.
+    entries = config / "xdg-terminals.list"
+    preferred = entries.read_text().splitlines() if entries.is_file() else []
+    apps = [a for a in Gio.AppInfo.get_all() if isinstance(a, GioUnix.DesktopAppInfo)
+            and "TerminalEmulator" in (a.get_categories() or "").split(";")]
+    apps.sort(key=lambda a: preferred.index(a.get_id()) if a.get_id() in preferred else len(preferred))
+    for app in apps:
+        binary = shutil.which(app.get_executable())
+        if binary and Path(binary).name not in ("env", "flatpak"):
+            flag = app.get_string("X-TerminalArgExec") or "-e"
+            os.execv(binary, [binary, *([flag, *args] if args else [])])
+    raise RuntimeError("Install a terminal emulator and xdg-terminal-exec.")
+
+
+def launch(role, args):
+    if role == "terminal":
+        terminal(args)
+    if role not in roles or args:
+        raise ValueError("Expected browser, files, editor or terminal [command ...]")
+    override = config / "arch-setup/editor.desktop-id"
+    app = None
+    if role == "editor" and override.is_file():
+        try:
+            app = GioUnix.DesktopAppInfo.new(override.read_text().strip())
+        except TypeError:  # Removed desktop entry
+            pass
+    if not app:
+        app = Gio.AppInfo.get_default_for_type(roles[role], role == "browser")
+    if not app:
+        raise RuntimeError("No default application for " + roles[role])
+    files = [Gio.File.new_for_path(str(Path.home()))] if role == "files" else []
+    app.launch(files, None)
+
+
+if __name__ == "__main__":
+    try:
+        launch(sys.argv[1] if len(sys.argv) > 1 else "", sys.argv[2:])
+    except (GLib.Error, OSError, RuntimeError, ValueError) as error:
+        print(error, file=sys.stderr)
+        if shutil.which("notify-send"):
+            subprocess.run(["notify-send", "Desktop launcher", str(error)])
+        sys.exit(1)

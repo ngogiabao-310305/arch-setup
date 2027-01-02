@@ -29,7 +29,7 @@ from dms_locale import SESSION_FILE, language_tags, translate as tr
 
 
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-DMS_SCHEME = DATA_HOME / "color-schemes/DMSDolphin.colors"
+DMS_SCHEME = DATA_HOME / "color-schemes/DMS.colors"
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 PANEL_POSITION = STATE_HOME / "hypr-capture-menu/position.json"
 TOP = Gtk4LayerShell.Edge.TOP

@@ -27,6 +27,7 @@ obs-studio
 gpu-screen-recorder
 # Terminal & file
 ghostty
+xdg-terminal-exec
 dolphin
 ark
 gwenview

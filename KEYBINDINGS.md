@@ -12,12 +12,16 @@ This guide covers the 148 keyboard and mouse bindings registered by Hyprland on 
 |---|---|
 | `Super + Ctrl` | Press and release both keys to open the app launcher. Requires the `workspace-wheel` plugin. |
 | `Alt + Space` | Toggle the Spotlight bar. |
-| `Super + T` or `Super + Enter` | Open the Ghostty terminal. |
-| `Super + E` | Open the Dolphin file manager. |
-| `Super + B` | Open Brave. |
-| `Super + C` | Open Visual Studio Code. |
+| `Super + T` or `Super + Enter` | Open the preferred terminal. |
+| `Super + E` | Open the default file manager at your home folder. |
+| `Super + B` | Open the default HTTPS browser. |
+| `Super + C` | Open the preferred editor (defaults to the text/plain handler). |
 | `Super + Space` | Switch between Bamboo Telex and US English across applications. The system remembers your choice at the next login. |
 | `Ctrl + Shift + Esc` or `Ctrl + Alt + Delete` | Open or focus the process manager. |
+
+The browser and file manager follow the desktop defaults for HTTPS and folders. To choose a separate editor for `Super + C`, put its desktop entry ID on one line in `~/.config/arch-setup/editor.desktop-id`. Removing the file restores the default text editor.
+
+Terminal shortcuts and the Arch and Kali update windows use `xdg-terminal-exec`. List preferred terminal desktop IDs in `~/.config/xdg-terminals.list`, one per line in priority order. Older installations without the launcher can use native terminal entries with a compatible command flag.
 
 ## DMS
 

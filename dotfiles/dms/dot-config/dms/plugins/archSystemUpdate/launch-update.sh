@@ -23,14 +23,31 @@ case "$target" in
     *) exit 2 ;;
 esac
 
-if [[ ! -x /usr/bin/ghostty ]]; then
-    notify 'Ghostty is unavailable.'
-    exit 1
-fi
-
 if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
     notify 'The desktop session directory is unavailable.'
     exit 1
+fi
+
+# Acquire the lock inside the terminal. A terminal server may detach immediately.
+if [[ ${2:-} != --inside ]]; then
+    /usr/bin/dms ipc call dash close >/dev/null 2>&1 || true
+    wrapper=
+    script="$plugin_dir/launch-update.sh"
+    # Some terminals pass -e arguments through a shell without quoting them.
+    # Use a private, self-removing script only for paths with shell characters.
+    if [[ $script == *[!a-zA-Z0-9_./-]* ]]; then
+        wrapper=$(mktemp /tmp/arch-update.XXXXXXXXXX)
+        printf 'unlink -- %q\nexec /usr/bin/bash %q %q --inside\n' "$wrapper" "$script" "$target" > "$wrapper"
+        args=(/usr/bin/bash "$wrapper")
+    else
+        args=(/usr/bin/bash "$script" "$target" --inside)
+    fi
+    "$HOME/.local/bin/desktop-launch" terminal "${args[@]}" || {
+        if [[ -n ${wrapper:-} ]]; then unlink -- "$wrapper" || true; fi
+        notify 'Could not open the update window.'
+        exit 1
+    }
+    exit 0
 fi
 
 umask 077
@@ -40,8 +57,9 @@ if ! /usr/bin/flock --nonblock 9; then
     exit 0
 fi
 
-/usr/bin/dms ipc call dash close >/dev/null 2>&1 || true
-if ! /usr/bin/ghostty --gtk-single-instance=false --wait-after-command=true --title="$title" -e "${command[@]}"; then
-    notify 'Could not open the update window.'
-    exit 1
+status=0
+"${command[@]}" || status=$?
+if [[ -t 0 ]]; then
+    read -r -p "Press Enter to close. " _ || true
 fi
+exit "$status"

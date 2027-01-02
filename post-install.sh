@@ -227,6 +227,10 @@ run mkdir -p "$HOME"/{Projects,Datasets,Labs,Pictures/Screenshots,Videos/Recordi
 backup_dir="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 for pkg in "$REPO_DIR"/dotfiles/*/; do
     name="$(basename "$pkg")"
+    # Seed bundled app preferences once. Keep user edits on subsequent runs.
+    if [[ $name == ghostty || $name == vscode ]]; then
+        continue
+    fi
     while IFS= read -r -d '' f; do
         rel="${f#"$pkg"}"
         rel="$(sed -E 's#(^|/)dot-#\1.#g' <<<"$rel")"     # dot-config → .config
@@ -245,7 +249,8 @@ copy_if_absent() { [[ -e "$2" ]] || { run mkdir -p "$(dirname "$2")"; run cp "$1
 for f in "$REPO_DIR"/templates/hypr-dms/*.lua; do
     copy_if_absent "$f" "$HOME/.config/hypr/dms/$(basename "$f")"
 done
-run sed -i 's/{{TERMINAL_COMMAND}}/ghostty/g' "$HOME/.config/hypr/dms/binds.lua"
+copy_if_absent "$REPO_DIR/dotfiles/ghostty/dot-config/ghostty/config" "$HOME/.config/ghostty/config"
+copy_if_absent "$REPO_DIR/dotfiles/vscode/dot-config/Code/User/settings.json" "$HOME/.config/Code/User/settings.json"
 copy_if_absent "$REPO_DIR/templates/ghostty-dankcolors" "$HOME/.config/ghostty/themes/dankcolors"
 copy_if_absent "$REPO_DIR/templates/fcitx5-config"      "$HOME/.config/fcitx5/config"
 copy_if_absent "$REPO_DIR/templates/fcitx5-profile"     "$HOME/.config/fcitx5/profile"
@@ -291,18 +296,39 @@ run systemctl --user enable arch-dms-update.timer ||
 run systemctl --user add-wants hyprland-session.target dms.service ||
     warn "Could not link dms.service. In Hyprland, run: dms systemd enable"
 
-run_sh "xdg-settings set default-web-browser brave-browser.desktop 2>/dev/null || true"
-run_sh "xdg-mime default org.kde.dolphin.desktop inode/directory 2>/dev/null || true"
-run_sh "xdg-mime default org.kde.okular.desktop application/pdf 2>/dev/null || true"
+# Preserve explicit user associations, including desktop-specific overrides.
+has_user_default() {
+    local file
+    for file in "${XDG_CONFIG_HOME:-$HOME/.config}"/{,*-}mimeapps.list \
+                "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/{,*-}mimeapps.list; do
+        [[ -f $file ]] || continue
+        awk -v mime="$1" '/^\[/ { defaults = ($0 == "[Default Applications]") }
+            defaults && index($0, mime "=") == 1 { found=1 }
+            END { exit !found }' "$file" && return 0
+    done
+    return 1
+}
+seed_mime() {
+    local desktop=$1 mime
+    shift
+    for mime in "$@"; do
+        has_user_default "$mime" || run xdg-mime default "$desktop" "$mime" || warn "Could not set $mime"
+    done
+}
+if ! has_user_default x-scheme-handler/https && ! has_user_default x-scheme-handler/http && ! has_user_default text/html; then
+    run_sh "xdg-settings set default-web-browser brave-browser.desktop 2>/dev/null || true"
+fi
+seed_mime org.kde.dolphin.desktop inode/directory
+seed_mime org.kde.okular.desktop application/pdf
 
 if [[ $DRY_RUN == 1 || -f /usr/share/applications/org.kde.gwenview.desktop ]]; then
-    run xdg-mime default org.kde.gwenview.desktop \
+    seed_mime org.kde.gwenview.desktop \
         image/avif image/bmp image/gif image/heif image/jpeg image/jxl \
         image/png image/svg+xml image/tiff image/webp ||
         warn "Could not set Gwenview as the image viewer."
 fi
 if [[ $DRY_RUN == 1 ]] || flatpak --user info org.kde.haruna >/dev/null 2>&1; then
-    run xdg-mime default org.kde.haruna.desktop \
+    seed_mime org.kde.haruna.desktop \
         video/mp4 video/x-matroska video/mpeg video/ogg video/quicktime \
         video/vnd.avi video/x-msvideo video/mp2t video/webm video/x-ms-wmv ||
         warn "Could not set Haruna as the video player."
@@ -313,7 +339,7 @@ fi
 [[ -n "$GIT_EMAIL" ]] && run git config --global user.email "$GIT_EMAIL"
 run git config --global init.defaultBranch main
 run git config --global pull.rebase false
-run git config --global core.editor nvim
+git config --global --get core.editor >/dev/null || run git config --global core.editor nvim
 
 # =============================================================================
 step "8. Language-specific tooling"
