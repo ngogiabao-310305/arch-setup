@@ -100,3 +100,52 @@ local function toggle_float_drag()
     end
 end
 rebind("SUPER + SHIFT + T", toggle_float_drag, { description = "Toggle floating mode with left-drag to move and right-drag to resize" })
+
+-- A directional monitor can disappear between key presses (e.g. HDMI unplugged).
+-- Resolve it at press time before asking DMS to move the active window.
+local function bind_monitor_move(key, direction)
+    rebind("SUPER + SHIFT + CTRL + " .. key, function()
+        if not hl.get_active_window() or not hl.get_monitor(direction) then return end
+        hl.dispatch(hl.dsp.window.move({ monitor = direction }))
+    end, { description = "Move window to the display " .. ({ l = "on the left", r = "on the right", u = "above", d = "below" })[direction] })
+end
+for _, pair in ipairs({ {"left", "H"}, {"down", "J"}, {"up", "K"}, {"right", "L"} }) do
+    local direction = pair[1]:sub(1, 1)
+    bind_monitor_move(pair[1], direction)
+    bind_monitor_move(pair[2], direction)
+end
+
+-- Keep one shortcut for each of these DMS actions. Personal bindings load last.
+hl.unbind("SUPER + ALT + L")
+hl.unbind("SUPER + comma")
+hl.unbind("SUPER + SHIFT + E")
+hl.unbind("SUPER + O")
+hl.unbind("SUPER + SHIFT + Slash")
+hl.unbind("CTRL + Print")
+hl.unbind("CTRL + ALT + M")
+
+-- Use screen order instead of focus history, which changes after each press.
+local function focus_edge(last)
+    local monitor = hl.get_active_monitor()
+    if not monitor then return end
+    local workspace = monitor.active_special_workspace or monitor.active_workspace
+    if not workspace then return end
+    local windows = {}
+    for _, w in ipairs(workspace:get_windows()) do
+        if w.mapped and not w.hidden then
+            table.insert(windows, w)
+        end
+    end
+    table.sort(windows, function(a, b)
+        local p, q = a.at, b.at
+        if p.y ~= q.y then return p.y < q.y end
+        if p.x ~= q.x then return p.x < q.x end
+        return a.address < b.address
+    end)
+    local target = windows[last and #windows or 1]
+    if target and not target.active then
+        hl.dispatch(hl.dsp.focus({ window = target }))
+    end
+end
+rebind("SUPER + Home", function() focus_edge(false) end, { description = "Focus first window on this workspace" })
+rebind("SUPER + End", function() focus_edge(true) end, { description = "Focus last window on this workspace" })

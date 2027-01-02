@@ -4,7 +4,7 @@ Press **Super + /** to see shortcuts on your desktop. **Super** is the Windows k
 
 [Applications](#applications) · [DMS](#dms) · [Windows](#windows) · [Layout](#layout) · [Workspaces](#workspaces) · [Displays](#displays) · [Screenshots and recording](#screenshots-and-recording) · [Hardware](#hardware) · [Ghostty](#ghostty)
 
-This guide covers the 156 keyboard and mouse bindings registered by Hyprland on the reference machine, plus plugin shortcuts, touchpad gestures and custom Ghostty bindings. It excludes application-specific defaults.
+This guide covers the 148 keyboard and mouse bindings registered by Hyprland on the reference machine, plus plugin shortcuts, touchpad gestures and custom Ghostty bindings. It excludes application-specific defaults.
 
 ## Applications
 
@@ -17,14 +17,14 @@ This guide covers the 156 keyboard and mouse bindings registered by Hyprland on 
 | `Super + B` | Open Brave. |
 | `Super + C` | Open Visual Studio Code. |
 | `Super + Space` | Switch between Bamboo Telex and US English across applications. The system remembers your choice at the next login. |
-| `Ctrl + Shift + Esc` or `Ctrl + Alt + Delete` or `Ctrl + Alt + M` | Open or focus the process manager. |
+| `Ctrl + Shift + Esc` or `Ctrl + Alt + Delete` | Open or focus the process manager. |
 
 ## DMS
 
 | Shortcut or gesture | Action |
 |---|---|
-| `Super + /` or `Super + Shift + /` | Show the Hyprland shortcut list. |
-| `Super + I` or `Super + ,` | Open or focus Settings. |
+| `Super + /` | Show the Hyprland shortcut list. |
+| `Super + I` | Open or focus Settings. |
 | `Super + A` | Open the control center. |
 | `Super + D` | Open the DMS dashboard. |
 | `Super + M` | Open media controls. |
@@ -36,19 +36,19 @@ This guide covers the 156 keyboard and mouse bindings registered by Hyprland on 
 | `Super + Shift + C` | Open the color picker. |
 | `Super + Alt + N` | Toggle night light. |
 | `Super + Alt + I` | Toggle the idle inhibitor to keep the system awake while idle. |
-| `Super + L` or `Super + Alt + L` | Lock the session. |
-| `Super + X` or `Super + Shift + E` | Open the power menu. You can also use `Super + X` on the lock screen. |
+| `Super + L` | Lock the session. |
+| `Super + X` | Open the power menu. You can also use `Super + X` on the lock screen. |
 
 ## Windows
 
 | Shortcut or gesture | Action |
 |---|---|
-| `Super + Tab` or `Super + O` | Show the window and workspace overview. |
+| `Super + Tab` | Show the window and workspace overview. |
 | `Alt + Tab` | Focus the next window and bring it to the front. |
 | `Alt + Shift + Tab` | Focus the previous window and bring it to the front. |
 | `Super + Q` or `Alt + F4` | Close the active window. |
-| `Super + Home` | Focus the first window. |
-| `Super + End` | Focus the last window. |
+| `Super + Home` | Focus the first window on the current workspace, ordered top to bottom and then left to right. |
+| `Super + End` | Focus the last window on the current workspace, ordered top to bottom and then left to right. |
 | `Super + ←` or `Super + H` | Focus the window to the left. |
 | `Super + ↓` or `Super + J` | Focus the window below. |
 | `Super + ↑` or `Super + K` | Focus the window above. |
@@ -115,7 +115,7 @@ Use `Super + 0` to switch to workspace 10. Only workspaces 1–9 have direct num
 
 ## Displays
 
-> **Multiple displays required for directional shortcuts.** These shortcuts move focus or a window between physical displays. They only work when another active display is arranged in the chosen direction.
+> **Multiple displays required for directional shortcuts.** These shortcuts move focus or a window between physical displays. If there is no active display in the chosen direction, the window stays where it is.
 >
 > For example, with an external monitor to the right of your laptop, press `Super + Ctrl + Shift + →` to move the active window to that monitor. Press `Super + Ctrl + Shift + ←` to bring it back.
 >
@@ -138,8 +138,7 @@ Use `Super + 0` to switch to workspace 10. Only workspaces 1–9 have direct num
 
 | Shortcut or gesture | Action |
 |---|---|
-| `PrtSc` or `Ctrl + PrtSc` | Capture the entire focused display. |
-| `Shift + PrtSc` | Capture the full screen. This extra binding is specific to the reference machine and is absent from the default setup. |
+| `PrtSc` | Capture the entire focused display. |
 | `Alt + PrtSc` | Capture the active window. |
 | `Ctrl + Shift + PrtSc` | Capture the full screen and open the annotation editor. |
 | `Super + Shift + S` | Drag to capture a region. To record, choose **Record screen**, select a region or **Full screen**, then press **Start**. |
